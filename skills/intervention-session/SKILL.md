@@ -37,7 +37,7 @@ Operator pools, routing rules, SLA configs, availability and auto-assignment: re
 
 ## Before you start
 
-- **Permissions** (as a refusal names them): `interventionSession:control` to request, claim, start, hand off, end, cancel and force release; `robot:intervene` in addition to claim; `interventionSession:view` to read and observe; `interactiveMediaSession:view` to read the robot's session and its recording. The built-in role `operator` carries all of them, as do `admin` and `owner`; `member` only views. Control calls need a signed-in person: a service identity is refused. The organization's gate policy for robot intervention can add rules to claiming, for example that the requester may not claim their own request.
+- **Permissions** (as a refusal names them): `interventionSession:control` to request, claim, start, hand off, end, cancel and force release; `robot:intervene` in addition to claim; `interventionSession:view` to read and observe; `interactiveMediaSession:view` to read the robot's session and its recording. The built-in role `operator` carries all of them, as do `admin` and `owner`; `member` only views. Control calls need a signed-in person: a service identity is refused, with one exception: a robot's open conversation may request a session for that robot (`robot-conversation`). The organization's gate policy for robot intervention can add rules to claiming, for example that the requester may not claim their own request.
 - **Needs**: the Robot enrolled and online (`robot-enrollment`), `active` and not in maintenance mode (`robot-maintenance`), and prepared for remote control (step 2).
 - **Ask the user**:
 
@@ -136,6 +136,7 @@ When the robot has an `embodiment` in rFabric (`robots.get`; `remote-inference` 
 - `type`: `teleoperation` to drive, `correction` to fix a running policy's mistake, `override`, `assistance`, `demonstration`. Analytics count `teleoperation` and `correction` as takeovers.
 - `priorityLevel` (`critical`, `high`, `normal`, `low`) and `skillTags` feed routing. `routingStatus` on the response says where it went: `routed` (to `operatorPoolId`), `unassigned` (no rule matched: anyone allowed can claim it), `pending`, `escalated`.
 - A robot runs one live session at a time. A request made while another is live waits; its `meta.queuedBehindSessionId` names the session it is queued behind.
+- A robot can ask for one itself: when its persona holds `intervention-sessions.create`, a person talking to it can ask for help, and the request arrives with `requestedById` `conversation:cnv_...` (`robot-conversation`). Claim and start it as any other; the operator joins the session the conversation runs in.
 
 The session starts as `requested`.
 
@@ -169,7 +170,7 @@ To leave a claimed session before it is live: say that the request is withdrawn,
 3. Confirm with the user that they are at the console and that someone at the robot has the emergency stop. Say first: from now the robot can move under remote control. Then `intervention-sessions.start` with an empty body. It runs the checks again and refuses on a failed one (422, the report is `preflight` in `details`), then invites the robot. Do not send `skipPreflight`.
 4. The response carries `interactiveMediaSessionId`: keep it. When the robot already is in that session (a model drives it, or another intervention runs), the intervention is `live` at once. Otherwise it stays `claimed` until the robot joins: poll `intervention-sessions.get` every 5 seconds for `live`, and tell the user you wait for the robot to join. The invite is valid for 5 minutes; then the robot's session fails (`invite_expired`) and the intervention with it: see Problems.
 
-From `live` the robot's session records (its `recordingPolicy`; `full` unless whoever started it chose otherwise).
+From `live` the robot's session records (its `recordingPolicy`; `full` unless whoever started it chose otherwise; `none` records nothing). Recording starts once the session has a control source, the operator or a model, and runs to the session's end. When the robot is in a conversation (`robot-conversation`), the operator and the recording get the cameras, never the conversation's audio.
 
 ### 6. Drive
 
@@ -191,7 +192,7 @@ Bring back: tell me when you ended it, or the exact message on screen if somethi
 Then I: confirm the session is completed and report how it ended and whether it was recorded.
 ```
 
-Fill the limits from step 5; on the shortest path leave that line out. When you already claimed and started the session (steps 4 and 5), the button reads "Open console": replace action 1 with "choose Open console" and drop the sentence about the click. The console gets its own join token from `interactive-media-sessions.connect-token` for the intervention's `interactiveMediaSessionId`: a credential for the robot's room, valid 5 minutes and issued only to an operator in that session. Do not call that operation yourself, since the token would land in this conversation.
+Fill the limits from step 5; on the shortest path leave that line out. When you already claimed and started the session (steps 4 and 5), the button reads "Open console": replace action 1 with "choose Open console" and drop the sentence about the click. The console gets its own join token from `interactive-media-sessions.connect-token` for the intervention's `interactiveMediaSessionId`: a credential for the robot's room, valid 5 minutes and issued only to an operator in that session, or to a listener of a conversation in it; a member who is both names which one with `participantId`. Do not call that operation yourself, since the token would land in this conversation.
 
 ### 7. Follow, hand off, decide proposals
 
@@ -215,7 +216,7 @@ Done when `intervention-sessions.get` shows `completed` with the `outcome`.
 ### 9. Review: timeline, recording, corrections
 
 - **Timeline**: `timeline` on the session lists what happened with `at`, `kind` and the actor (`requested`, `claimed`, `start_invited`, `robot_joined`, `e_stop`, `re_arm`, `ended`, `cancelled`). `intervention-sessions.transitions` lists each status change with who caused it.
-- **Recording**: it belongs to the robot's session and covers all of it, which can be longer than the intervention. `interactive-media-sessions.get` with the intervention's `interactiveMediaSessionId`: `recordingStatus` is `pending`, `recording`, `recorded`, `partial` (cut short) or `unrecorded` (`recordingFailureReason` says why). Report it with the session. `interactive-media-sessions.recording-url` returns a download link valid 15 minutes, 404 when there is none.
+- **Recording**: it belongs to the robot's session and covers all of it, which can be longer than the intervention. `interactive-media-sessions.get` with the intervention's `interactiveMediaSessionId`: `recordingStatus` is `pending`, `recording`, `recorded`, `partial` (cut short) or `unrecorded` (the session never recorded, or `recordingFailureReason` says why its recording failed to start). Report it with the session. `interactive-media-sessions.recording-url` returns a download link valid 15 minutes, 404 when there is none.
 - **Correction segments**: `intervention-operations.sessions-correction-segments` records a span of operator control (`startedAt`, `endedAt`, `frameCount`) on the session's robot and episode. `intervention-operations.segments` lists them, newest first, with `query` `workspaceId` and optional `sessionId`, `robotId`, `since`, `until`, `page`, `limit` (up to 200); each carries its `controlStreamRef` and `episodeId`.
 - **Closing record**: `intervention-events.get` with the session's `interventionEventId`; `intervention-events.list` filters by `robotId`, `deploymentId`, `type`, `outcome`. An intervention that happened without a session (a person corrected the robot by hand) is logged with `intervention-events.create`.
 

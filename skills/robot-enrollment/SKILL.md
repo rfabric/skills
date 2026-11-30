@@ -46,8 +46,8 @@ Build of `rfabricd` (a robot installs one):
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| `rfabricd` (recommended) | the robot may join live video or teleoperation | needs GStreamer, which the package installs |
-| `rfabricd-core` | smallest footprint, no live video | no interactive media and no teleoperation; `intervention-session` will not work on this robot |
+| `rfabricd` (recommended) | the robot may join live video, teleoperation or voice conversations | needs GStreamer, which the package installs |
+| `rfabricd-core` | smallest footprint, no live video | no interactive media, no teleoperation, no microphone or speaker; `intervention-session` and `robot-conversation` will not work on this robot |
 
 Install method:
 
@@ -251,6 +251,7 @@ Say before the call: this cannot be undone. It revokes the robot's credential an
 - `robot-recording`: recording profile, upload rules, recording sessions.
 - `deployment-rollout`: put an artifact on the robot through its fleet.
 - `fleet-monitoring`: health, uptime and telemetry of enrolled robots.
+- `robot-conversation`: a microphone, a speaker and a persona, so the robot talks with people.
 
 ## The rfabric CLI
 

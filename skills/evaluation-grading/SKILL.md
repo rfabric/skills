@@ -172,10 +172,10 @@ Done when no run of the job is `awaiting_execution` (`evaluation-jobs.progress`,
 
 ### 5. Read the review queue and claim a run
 
-For runs that have evidence to judge from (replay or simulation runs of a human-graded protocol), and `real_robot` runs served remotely: every one of those waits here. Beside its evidence, such a run's room recording is on the robot's session (`interactive-media-sessions.recording-url`); not under a blind protocol, since the session names the Artifact.
+For runs that have evidence to judge from (replay or simulation runs of a human-graded protocol), and `real_robot` runs served remotely: every one of those waits here. Beside its evidence, such a run's room recording is on the robot's session (`interactive-media-sessions.recording-url`, 404 when the session recorded nothing, which then ends with `recordingStatus` `unrecorded`: a session records only with a control source, such as the run's model, and not under `recordingPolicy` `none`); not under a blind protocol, since the session names the Artifact.
 
 - `evaluation-runs.queue-stats` with `workspaceId`: `queueDepth` (runs waiting), `claimedDepth`, `agingCount` (waiting longer than `agingThresholdHours`).
-- The queue, oldest first: `evaluation-runs.list` with `query` `{"workspaceId": "wks_...", "status": "awaiting_review", "sort": "createdAt:asc"}`. Narrow with `protocolId`, `scenarioId` or `jobId`. A row with `claimedBy` set is someone else's.
+- The queue, oldest first: `evaluation-runs.list` with `query` `{"workspaceId": "wks_...", "status": "awaiting_review", "sort": "createdAt:asc"}`. Narrow with `protocolId`, `scenarioId`, `jobId` or `robotId`. A row with `claimedBy` set is someone else's.
 - `evaluation-runs.claim` reserves the run for the user so two people do not judge the same one unknowingly. `evaluation-runs.release` gives it back: release every claimed run the user does not finish.
 - Tell the user how many runs wait and which one is next.
 
