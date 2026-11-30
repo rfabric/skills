@@ -213,7 +213,7 @@ Say first: the model stops driving now and the arms hold their present position.
 | `failureReason` `capability_unsupported` | the robot runs `rfabricd-core` | `robot-enrollment`, Decisions |
 | `failureReason` `session_busy`, `join_failed`, `robot_disconnected` | the robot is in another room, could not join, or left | check the robot and its network; start again |
 | source `left`, session still `live` | its task ended (failed, cancelled, or 24 hours) | `compute-tasks.get`; its attempt's log with `compute-attempts.logs`; add it again |
-| high `delayTicksP95` or `starvationTicks` | the model or the network cannot keep up | `inference-gpu`, a second source with `freshest`, or `relayed_path` to fix |
+| high `delayTicksP95` or `starvationTicks` | the model or the network cannot keep up; or the robot has no current follower state (the follower stopped reporting or disconnected), so the source gets no observations | for the follower: on the robot check the `rfabric-arms` service and its log (`intervention-session`, step 2); otherwise `inference-gpu`, a second source with `freshest`, or `relayed_path` to fix |
 | high `limited` | sources ask for moves faster than `maxRate` | tell the user; raising `maxRate` is their safety decision |
 | 403 naming a permission | it is missing | `member-access` |
 
