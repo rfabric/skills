@@ -3,3 +3,4 @@
 # permission names. One per line. The tests fail when a name here is an
 # operationId. Prefer rewording over adding a name.
 definition.author
+voice.enabled

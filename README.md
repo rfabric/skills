@@ -49,6 +49,7 @@ Ask your agent in your own words; it picks the skill. The stages follow the loop
 | Operate | [`alerting`](skills/alerting/SKILL.md) | Read, acknowledge, annotate and resolve open alerts |
 | Operate | [`robot-maintenance`](skills/robot-maintenance/SKILL.md) | Maintenance records, maintenance mode and exit checks, downtime |
 | Operate | [`intervention-session`](skills/intervention-session/SKILL.md) | Take remote control of a robot or supervise one; operator team setup |
+| Operate | [`robot-conversation`](skills/robot-conversation/SKILL.md) | A robot that talks with people as its persona: persona, microphone and speaker, wake phrase or button, start, listen, type, end |
 | Automate | [`policy-automation`](skills/policy-automation/SKILL.md) | A gate that refuses model and artifact promotions until approval or a passing evaluation exists, simulated before it is enabled |
 | Automate | [`improvement-program`](skills/improvement-program/SKILL.md) | An improvement program for autonomous one-change experiments on one task's model, with its repository and CI |
 | Govern | [`audit-review`](skills/audit-review/SKILL.md) | Who did what, with evidence; the organization's security state |

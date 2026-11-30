@@ -193,7 +193,7 @@ Each skill is one workflow. The stages below follow the loop rFabric serves: set
 | Package | `model-release`, `artifact-build` |
 | Evaluate | `evaluation-definitions`, `evaluation-job`, `evaluation-grading` |
 | Deploy | `deployment-rollout`, `remote-inference` |
-| Operate | `fleet-monitoring`, `alerting`, `robot-maintenance`, `intervention-session` |
+| Operate | `fleet-monitoring`, `alerting`, `robot-maintenance`, `intervention-session`, `robot-conversation` |
 | Automate | `policy-automation`, `improvement-program` |
 | Govern | `audit-review`, `data-governance`, `billing-usage` |
 

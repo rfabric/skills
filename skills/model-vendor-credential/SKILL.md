@@ -1,12 +1,12 @@
 ---
 name: model-vendor-credential
 description: >-
-  A model vendor account (OpenAI, Anthropic or Hugging Face) connected to rFabric with an API key or access token the vendor accepted, so sim asset builds call the user's own models and imports read private or gated Hugging Face repositories. Use when the user wants to connect OpenAI, Anthropic or Hugging Face, bring their own API key, fix `sim_asset_build_models_unavailable` or `credential_rejected`, replace a key, or revoke one. Not for buckets (`storage-connection`), compute or container registries (`compute-setup`), or credentials for CI (`ci-integration`).
+  A model vendor account (OpenAI, Anthropic or Hugging Face) or the user's own HTTP endpoint connected to rFabric with a key or token, so sim asset builds call the user's own models, imports read private Hugging Face repositories, and personas reach the user's own language model or MCP server. Use when the user wants to connect OpenAI, Anthropic, Hugging Face or an HTTP endpoint, bring their own API key, fix `sim_asset_build_models_unavailable` or `credential_rejected`, replace a key, or revoke one. Not for buckets (`storage-connection`), compute (`compute-setup`), or CI (`ci-integration`).
 ---
 
 # Connect a model vendor account
 
-The user ends up with a credential rFabric uses to call a model vendor on their behalf. The entity is a **ProviderCredential** (`pcred_...`): rFabric's access to one account for one purpose, here `purpose` `models`, with `authMethod` `accessToken` and `cloud` `openai`, `anthropic` or `huggingface`. rFabric checks the key with the vendor before it stores it, keeps it encrypted, and never returns it.
+The user ends up with a credential rFabric uses to call a model vendor or the user's own endpoint on their behalf. The entity is a **ProviderCredential** (`pcred_...`): rFabric's access to one account for one purpose, with `authMethod` `accessToken`: `purpose` `models` with `cloud` `openai`, `anthropic` or `huggingface`; or `cloud` `http` (an HTTP endpoint the user hosts) with `purpose` `models` (a persona's own language model) or `tools` (a persona's MCP server). rFabric checks a vendor's key with the vendor before it stores it; an HTTP endpoint's bearer token is stored unchecked. It keeps both encrypted and never returns them.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -23,7 +23,7 @@ Further sections: Replace a key, Revoke, Rename.
 
 ## Before you start
 
-- **Permissions**: an organization admin (organization role `owner` or `admin`; `orgRole` in `introspect.whoami`). At the vendor: someone who may create API keys or tokens in the account.
+- **Permissions**: an organization admin (organization role `owner` or `admin`; `orgRole` in `introspect.whoami`). At the vendor: someone who may create API keys or tokens in the account. For an HTTP endpoint: whoever issues the endpoint's or MCP server's tokens.
 - **Needs**: an organization and a workspace (`workspace-setup`); an account at the vendor with billing set up where the vendor requires it.
 - **Ask the user**:
 
@@ -43,6 +43,7 @@ Never ask for the key itself.
 | OpenAI (`openai`) | image generation and image editing in sim asset builds; their text calls too | a build that needs images is refused with `sim_asset_build_models_unavailable`; text calls run on rFabric-provided models, billed by rFabric |
 | Anthropic (`anthropic`) | text calls of sim asset builds on Anthropic models | they run on rFabric-provided models, billed by rFabric |
 | Hugging Face (`huggingface`) | imports of models and sim assets from private or gated Hugging Face repositories | only public repositories can be imported |
+| HTTP endpoint (`http`), purpose `models` or `tools` | a persona's own OpenAI-compatible language model endpoint (`models`) or its MCP server (`tools`), in voice conversations (`robot-conversation`) | rFabric calls the endpoint or MCP server without a token |
 
 **Own key or rFabric-provided models** (OpenAI and Anthropic text calls). With the user's key the vendor bills them directly and rFabric records the usage without charging for it. Without a key rFabric runs its own provided model and meters and bills the tokens. The user decides; say which applies today.
 
@@ -52,7 +53,7 @@ Never ask for the key itself.
 
 ### 1. Read which vendor accounts are connected
 
-`workspaces-provider-credentials.list` with the workspace id: rows with `purpose` `models` are vendor accounts the workspace uses, its own and the organization's. Show `cloud`, `name`, `ownerScope`, `status`, and for Hugging Face `principal` (the account name the token signs in as).
+`workspaces-provider-credentials.list` with the workspace id: rows with `purpose` `models` are vendor accounts and own model endpoints the workspace uses, its own and the organization's; `purpose` `tools` rows are MCP server tokens. Show `cloud`, `name`, `ownerScope`, `status`, and for Hugging Face `principal` (the account name the token signs in as).
 
 An `active` credential of the vendor already covers the workspace: stop and say so, unless the user wants another account or scope.
 
@@ -130,6 +131,26 @@ Bring back: nothing, just tell me when rFabric says "Connected as <your account>
 Then I: confirm the credential is active and which account it signs in as.
 ```
 
+HTTP endpoint (one credential per endpoint or MCP server; it gets a name, since the token says nothing about its owner):
+
+```text
+Your turn - your endpoint or MCP server, then the rFabric app
+Who: whoever issues tokens for the endpoint, and an rFabric organization admin (one person, or two side by side).
+Why: a persona sends this bearer token to your endpoint or MCP server during conversations. rFabric does not check it.
+
+1. Create a token on your endpoint or MCP server that allows what the persona needs, and nothing more.
+2. In rFabric, open https://app.rfabric.io/<organization slug>/integrations/http
+   choose "Connect credential", fill in "Name", choose "For": "Models" (your language model endpoint)
+   or "Tools" (your MCP server), paste the token into "Bearer token" and choose "Connect".
+3. Do not paste the token here.
+
+Creates: one credential in rFabric; on your side, the token you issued.
+Undo: revoke the token on your side; I revoke the credential in rFabric.
+
+Bring back: the name you gave it; rFabric says "<name> connected".
+Then I: confirm the credential and use its id in the persona.
+```
+
 What the user may see in the app instead of the success message:
 
 | Message in the app | Meaning | Do |
@@ -142,7 +163,7 @@ The app creates an organization-wide credential. For a workspace-scoped one, or 
 
 ### 4. Confirm the credential
 
-`provider-credentials.list` with `query` `{"purpose": "models", "cloud": "<cloud>", "status": "active"}`. The credential exists only if the vendor accepted the key, so an `active` row is the proof. For Hugging Face, read `principal` back to the user: it is the account the token signs in as.
+`provider-credentials.list` with `query` `{"purpose": "models", "cloud": "<cloud>", "status": "active"}` (`purpose` `tools` for an MCP server's token). For a vendor the credential exists only if the vendor accepted the key, so an `active` row is the proof. For Hugging Face, read `principal` back to the user: it is the account the token signs in as. An `http` credential is stored unchecked: the first conversation that calls the endpoint proves it (a `tool` turn `refused` or `failed`, or `model_unavailable`, points at the token).
 
 Final report: the vendor, the credential id, its scope, and who is billed from now on. The page is `https://app.rfabric.io/<organization slug>/integrations/<cloud>`.
 
@@ -155,10 +176,10 @@ Use when a key expires, leaks, or the vendor account changes. The credential id 
 `provider-credentials.rotate-secret` takes the replacement key in its body, so do not call it from the conversation. Your turn for the user:
 
 1. Create the replacement key at the vendor (step 3, actions 1 to 3 of the vendor's block).
-2. In the rFabric app, on `https://app.rfabric.io/<organization slug>/integrations/<cloud>`, open the credential's menu and choose "Replace API key" ("Replace access token" for Hugging Face); or in their own terminal: `printf '%s' "$OPENAI_API_KEY" | rfabric provider-credential rotate-secret <credential-id> --access-token-stdin`.
+2. In the rFabric app, on `https://app.rfabric.io/<organization slug>/integrations/<cloud>`, open the credential's menu and choose "Replace API key" ("Replace access token" for Hugging Face, "Replace bearer token" for an HTTP endpoint); or in their own terminal: `printf '%s' "$OPENAI_API_KEY" | rfabric provider-credential rotate-secret <credential-id> --access-token-stdin`.
 3. Delete the old key at the vendor.
 
-rFabric checks the replacement with the vendor before it stores it; a refused key leaves the old one in place. Afterwards `provider-credentials.get`: `status` `active`, and `meta.rotatedAt` is the time of the replacement.
+rFabric checks a vendor's replacement with the vendor before it stores it; a refused key leaves the old one in place. Afterwards `provider-credentials.get`: `status` `active`, and `meta.rotatedAt` is the time of the replacement.
 
 ## Revoke
 
@@ -169,6 +190,7 @@ Say what stops before the call, then `provider-credentials.delete` with the cred
 | OpenAI | sim asset builds can no longer generate or edit images, so builds that need them are refused until another OpenAI key is connected; text calls run on rFabric-provided models, billed by rFabric |
 | Anthropic | sim asset builds stop calling Anthropic with this key and run on rFabric-provided models, billed by rFabric |
 | Hugging Face | private and gated repositories of that account can no longer be imported; models already imported keep their weights |
+| HTTP endpoint | personas stop sending this token, so conversations reach the endpoint or MCP server without it |
 
 When the workspace also has another `active` credential of the vendor (the organization's behind a workspace's), that one takes over: say which.
 
@@ -190,7 +212,7 @@ Then the user deletes the key at the vendor (the undo line of the block). Revoki
 
 ## Done when
 
-- [ ] `provider-credentials.list`: an `active` credential with `purpose` `models` and the vendor's `cloud`, in a scope that covers the workspace.
+- [ ] `provider-credentials.list`: an `active` credential with `purpose` `models` and the vendor's `cloud` (or `cloud` `http` with `purpose` `models` or `tools`), in a scope that covers the workspace.
 - [ ] Hugging Face: `principal` is the account the user expects.
 - [ ] The user knows who bills the model calls from now on, and that the key lives at the vendor until they delete it there.
 
@@ -198,6 +220,7 @@ Then the user deletes the key at the vendor (the undo line of the block). Revoki
 
 - `sim-asset-build`: build simulation assets; its model calls now run on the user's account.
 - `model-release`: import a model from a private or gated Hugging Face repository.
+- `robot-conversation`: name the HTTP endpoint credential in a persona.
 
 ## The rfabric CLI
 
@@ -207,6 +230,7 @@ Connect and Replace a key are for the user's own terminal on every host: the key
 | --- | --- |
 | List | `rfabric workspace provider-credentials <workspace-id>` |
 | Connect | `jq -n --arg key "$ANTHROPIC_API_KEY" '{name: "anthropic", ownerScope: "workspace", workspaceId: "<workspace id>", cloud: "anthropic", purpose: "models", authMethod: "accessToken", accessToken: $key}' \| rfabric provider-credential create --data -` |
+| Connect an HTTP endpoint | `jq -n --arg token "$MCP_TOKEN" '{name: "<name>", ownerScope: "workspace", workspaceId: "<workspace id>", cloud: "http", purpose: "tools", authMethod: "accessToken", accessToken: $token}' \| rfabric provider-credential create --data -` (`purpose: "models"` for a language model endpoint) |
 | Replace a key | `printf '%s' "$ANTHROPIC_API_KEY" \| rfabric provider-credential rotate-secret <credential-id> --access-token-stdin` |
 | Rename | `rfabric provider-credential update <credential-id> --field name=<name>` |
 | Revoke | `rfabric provider-credential delete <credential-id>` |

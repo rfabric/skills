@@ -8,8 +8,8 @@ description: >-
 
 The user ends up with a robot driven by a model that runs on rFabric compute, with someone able to take over at any moment, and a session record of who drove each arm and how well.
 
-- **InteractiveMediaSession** (`ims_...`): the robot's room: its cameras and state, the control roster, the recording. One `starting` or `live` session per robot; interventions and inference sources share it.
-- **Participant** (`imsp_...`): a member of the session: the robot, an operator (a person in an intervention) or an inference source.
+- **InteractiveMediaSession** (`ims_...`): the robot's room: its cameras and state, the control roster, the recording. One `starting` or `live` session per robot; interventions, inference sources and conversations share it.
+- **Participant** (`imsp_...`): a member of the session, by `kind`: the robot, an operator (a person in an intervention), an inference source, and for a conversation (`robot-conversation`) its voice participant and its listeners. Only operators and inference sources are control sources; the voice participant never moves the robot, and control sources never hear the conversation.
 - **Inference source**: an Artifact's (`art_...`) `inference_server` image, run on a compute pool as a room participant that commands some action groups of the robot.
 - **Embodiment**: on the Robot (`rbt_...`), what it offers a model: control rate, state components, action groups (one per arm), cameras. Each session freezes a copy.
 
@@ -144,7 +144,7 @@ Say first: once a source is ready the robot moves under the model, with no perso
 }
 ```
 
-- Optional: `selection` per group (`{"arm": {"rule": "freshest", "switchMarginTicks": 2}}`), `recordingPolicy` (`full` default, `partial`, `none`), `maxObservationAgeTicks` (default `chunkSize`: older observations are not offered), `maxCameraSkewTicks` (default 2).
+- Optional: `selection` per group (`{"arm": {"rule": "freshest", "switchMarginTicks": 2}}`), `recordingPolicy` (`full` default, `partial`, `none`: nothing is recorded; otherwise recording starts once the session is `live` with a control source, a model or an operator), `maxObservationAgeTicks` (default `chunkSize`: older observations are not offered), `maxCameraSkewTicks` (default 2).
 - A source: `priority` 0 to 999 (operators are 1000), `standby`, `sourceSettings` `refillS` (seconds of queued actions below which the model is asked again; null: back to back).
 - It returns the session `starting`, with `embodimentFingerprint` (compare with the table in step 3) and each source's `embodimentDifferences` (`path`, the model's value, the robot's): tell the user the differences that remain.
 
@@ -187,7 +187,7 @@ A person takes control through an intervention on this robot (`intervention-sess
 Say first: the model stops driving now and the arms hold their present position. Then `interactive-media-sessions.end` with `{}`: the session is `completed`, every source's machine stops, interventions in it end, and the robot leaves the room. Ending an ended session changes nothing.
 
 - `transportStats` and `participants` keep the session's totals: report per source `selectedTicks`, `switches`, `limited`, `stops`.
-- Recording: `recordingStatus` (`recorded`, `partial`, `unrecorded` with `recordingFailureReason`); `interactive-media-sessions.recording-url` returns a download link valid 15 minutes.
+- Recording: `recordingStatus` (`recorded`, `partial`, or `unrecorded`: `recordingFailureReason` says why the recording failed to start, null when the session never recorded); `interactive-media-sessions.recording-url` returns a download link valid 15 minutes, 404 when the session recorded nothing (`recordingPolicy` `none`, or it never had a control source). A recording holds the cameras, never a conversation's audio.
 
 ## Problems
 
