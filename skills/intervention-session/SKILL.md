@@ -182,17 +182,41 @@ Why: you drive. I cannot send motion or see the video; I follow the session and 
    nobody else can drive it, and once it joins it can move under your control. Have someone at the robot
    with the emergency stop. (The button reads "Open console" when you already hold a session on this robot.)
 2. Wait for the video. The console checks that the robot stops on command; when the workspace requires it, you cannot move before it passes.
-   When a model drives this robot, your first command to an arm takes that arm over; the model keeps the arms you do not touch.
+   When a model drives this robot, your first key, stick or jog command to an arm takes that arm over; the model keeps the arms you do not touch. Leader arms never take an arm over: take it first that way, then match the pose.
 3. When the workspace requires a deadman (`teleop.deadmanRequired`, on by default), hold Space to drive and release to stop; otherwise the keys and gamepad drive directly. Esc is the emergency stop: motion then stays off until you re-arm it.
    The keyboard icon lists the keys this robot accepts; a connected gamepad works too.
+   With SO-101 leader arms at your machine and the leader relay running (below), pair under "Leader arms" in the
+   console's controls with the address and token the relay printed. Pose each leader like its follower: an arm follows
+   once every joint is within 5 degrees (the gripper within 5 of its 0..100), and after any stop it waits for that match
+   again. With the deadman required, both hands are on the leaders: use a foot pedal that sends Space.
 4. When you are finished choose "End session" and pick how it went: Success, Partial, Failed or Re-record.
 
-Limits for this session: speed capped at <speedCapPercent> %, control locks above <lockoutThresholdMs> ms round trip.
+Limits for this session: keys, gamepad and on-screen controls capped at <speedCapPercent> % speed, control locks above <lockoutThresholdMs> ms round trip.
 Bring back: tell me when you ended it, or the exact message on screen if something blocks you.
 Then I: confirm the session is completed and report how it ended and whether it was recorded.
 ```
 
 Fill the limits from step 5; on the shortest path leave that line out. When you already claimed and started the session (steps 4 and 5), the button reads "Open console": replace action 1 with "choose Open console" and drop the sentence about the click. The console gets its own join token from `interactive-media-sessions.connect-token` for the intervention's `interactiveMediaSessionId`: a credential for the robot's room, valid 5 minutes and issued only to an operator in that session, or to a listener of a conversation in it; a member who is both names which one with `participantId`. Do not call that operation yourself, since the token would land in this conversation.
+
+**Leader arms** (one SO-101 leader driving a robot with one arm, or two driving a bimanual robot): the leader relay `rfabric-leader-relay` reads the leaders on the user's own machine and serves them to the console; it only reads them. Hand over before step 6:
+
+```text
+Your turn - a terminal on your machine, where the leader arms are plugged in, about 5 minutes
+Why: the console drives the robot from your leaders through the leader relay; only the console talks to the robot.
+
+1. Install: uv pip install 'lerobot_teleoperator_rfabricd[feetech]'
+   Calibrate each leader once with lerobot-calibrate if you have not.
+2. Start the relay. One leader:
+   rfabric-leader-relay --teleop.type=so101_leader --teleop.port=<leader port> --teleop.id=<leader id> --origins='[https://app.rfabric.io]'
+   Two leaders:
+   rfabric-leader-relay --teleop.type=bi_so_leader --teleop.id=<id> --teleop.left_arm_config.port=<port> --teleop.right_arm_config.port=<port> --arms='[left,right]' --origins='[https://app.rfabric.io]'
+3. It prints an address and a token. First time in this browser: open https://127.0.0.1:8791/ and accept its certificate.
+
+Bring back: tell me when the relay runs (keep its token to yourself), or the error it prints.
+Then I: hand you the console (step 6), where you pair under "Leader arms".
+```
+
+The console refuses a leader that does not match the robot (one leader on a bimanual robot, a joint name that differs) and names the mismatch. Deadman, Esc, the latency lock and the stop check apply to leader input as to every input; the speed setting does not: the robot embodiment's `maxRate` bounds it.
 
 ### 7. Follow, hand off, decide proposals
 
