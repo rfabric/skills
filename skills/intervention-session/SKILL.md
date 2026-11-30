@@ -187,7 +187,7 @@ Why: you drive. I cannot send motion or see the video; I follow the session and 
    The keyboard icon lists the keys this robot accepts; a connected gamepad works too.
    With SO-101 leader arms at your machine and the leader relay running (below), pair under "Leader arms" in the
    console's controls with the address and token the relay printed. Pose each leader like its follower: an arm follows
-   once every joint is within 5 degrees (the gripper within 5 of its 0..100), and after any stop it waits for that match
+   once every joint is within 20 degrees (the gripper within 20 of its 0..100), and after any stop it waits for that match
    again. With the deadman required, both hands are on the leaders: use a foot pedal that sends Space.
 4. When you are finished choose "End session" and pick how it went: Success, Partial, Failed or Re-record.
 
