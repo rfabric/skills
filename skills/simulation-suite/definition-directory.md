@@ -6,7 +6,7 @@ The directory itself belongs to `evaluation-definitions`: its definition directo
 
 ## The files
 
-One definition per `.json`, `.yaml` or `.yml` file, with `formatVersion: 2`, `kind` and `slug`, and no workspace id.
+One definition per YAML (`.yaml`, `.yml`) or JSON (`.json`) file, with `formatVersion: 2`, `kind` and `slug`, and no workspace id. The canonical rendering the CLI and the export write (the schema line, then `formatVersion`, `kind`, `slug`, then the other keys sorted) is in `evaluation-definitions`.
 
 | Folder | `kind` |
 | --- | --- |
@@ -21,29 +21,33 @@ The fields are those of the API bodies in `SKILL.md`, except that a file referen
 | scenario `simulation` `adapterProfileRef` | an adapter profile slug (a platform profile slug works directly) |
 | scenario `simulation` `assets` | asset slugs: `world`, `robot` (or `null`), `inputs` |
 | suite `protocolRef`, `scenarioEntries[]` `scenarioRef` | protocol and scenario slugs |
-| suite `matrix` | cells as `{ "siteProfileKey", "operation", "robotProfileKey" }` |
+| suite `matrix` | cells, each a `siteProfileKey`, `operation` and `robotProfileKey` |
 | suite `poolRef` | a compute pool's name |
 | asset `content` | a path relative to the descriptor: one file, a `.tar` or `.tar.gz` archive, or a folder; `rootPath` names the root document inside an archive or folder |
 
 A reference is `slug` (the version this apply publishes, else the highest published one), or `slug@<version>` to pin one published version. A suite entry carries no `version` or `sha256`: the apply pins them.
 
-A suite file:
+A suite file in its canonical rendering, `suites/warehouse-put-away.yaml`:
 
-```json
-{
-  "$schema": "https://api.rfabric.io/api/definition-directories/schemas/suite.json",
-  "formatVersion": 2,
-  "kind": "suite",
-  "slug": "warehouse-put-away",
-  "name": "Warehouse put-away",
-  "protocolRef": "put-away",
-  "scenarioEntries": [{ "scenarioRef": "put-away", "required": true }],
-  "matrix": [{ "siteProfileKey": "warehouse", "operation": "put_away", "robotProfileKey": "carrier" }],
-  "expansion": "full",
-  "minValidSamplesPerCell": 1,
-  "baselineOrder": "alternate",
-  "tags": ["quick"]
-}
+```yaml
+# yaml-language-server: $schema=https://api.rfabric.io/api/definition-directories/schemas/suite.json
+formatVersion: 2
+kind: suite
+slug: warehouse-put-away
+baselineOrder: alternate
+expansion: full
+matrix:
+  - operation: put_away
+    robotProfileKey: carrier
+    siteProfileKey: warehouse
+minValidSamplesPerCell: 1
+name: Warehouse put-away
+protocolRef: put-away
+scenarioEntries:
+  - required: true
+    scenarioRef: put-away
+tags:
+  - quick
 ```
 
 ## What an apply does for a suite
@@ -73,7 +77,7 @@ Done when: the Operation is `succeeded` and `sim-suites.get` shows each suite `p
 
 | Step | CLI |
 | --- | --- |
-| Start from a working example | `rfabric eval init <dir> --ci github --adapter mujoco` (`--adapter` also `gazebo`, `isaac-sim`) |
+| Start from a working example | `rfabric eval init <dir> --ci github --adapter mujoco` (`--adapter` also `gazebo`, `isaac-sim`); writes YAML definition files |
 | Preview, apply | `rfabric eval apply --dir eval --preview`, `rfabric eval apply --dir eval` |
 | Test-run the changed suites | `rfabric eval test-run --dir eval --candidate <artifact-id> --changed` |
 | Run the suites the directory published | `rfabric sim run --dir eval --candidate <artifact-id> [--suite <slug>] [--tag <tag>] [--junit-dir reports]` |

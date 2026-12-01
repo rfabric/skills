@@ -158,6 +158,20 @@ On GitLab, a project CI/CD variable named like a job variable of the training te
 - **Approval before GPU spend**: on GitHub the GPU presets run the launch in the environment `gpu-training`. The user creates it under Settings > Environments and adds required reviewers; without reviewers the launch runs unapproved. GitLab and Bitbucket presets leave approval to protected environments and deployment approvals where the plan has them.
 - **Trainer library**: every preset's image build passes the BuildKit secret `github_token` from RFABRIC_PACKAGES_TOKEN, which a Dockerfile that installs `rfabric-trainer` reads with `RUN --mount=type=secret,id=github_token`. It is the secret the simulation pipelines use for `rfabric-candidate` and `rfabric-simulator`: one GitHub token that reads the private rFabric Python packages. GitHub: `secrets: github_token=${{ secrets.RFABRIC_PACKAGES_TOKEN }}` on the build action. GitLab and Bitbucket: `printf '%s' "$RFABRIC_PACKAGES_TOKEN" > /tmp/github_token`, then `--secret id=github_token,src=/tmp/github_token` on the build line; the file stays outside the build context, so no `COPY` can put it in a layer, and the Bitbucket presets set `DOCKER_BUILDKIT=1`. rFabric grants the read access to `rfabric/rfabric-trainer`; ask your rFabric contact before you start. The token exists only during the build, never reaches a layer or rFabric, and is separate from the rFabric sign-in. On GitLab no input of the training template has that name, so it overrides nothing. A trainer image that does not install the library builds with the variable unset.
 - **Entry points**, if the user writes their own file: GitHub `uses: rfabric/cli/training-run@v0.1`; GitLab `include` of `https://raw.githubusercontent.com/rfabric/cli/v0.1/templates/training-run.yml` (job `rfabric-training-run`); Bitbucket the pipe `docker://ghcr.io/rfabric/cli:0.1` with `RFABRIC_LAUNCH_TEMPLATE` set (that variable selects training). Inputs: `launch-template`, `experiment`, `dataset-versions`, `base-model`, `config-overrides`, `compute-overrides`, `run-tags` (the run's tags `key=value`), `image`, `code-version`, `dir`, `base-branch`, `wait`, `wait-timeout`, `replace-previous`, and the sign-in inputs of `SKILL.md`; on Bitbucket `RFABRIC_` plus the name in upper snake case (`RFABRIC_RUN_TAGS`). The simulation wrapper's `tags` selects suites and is not a training input.
+- **Overrides**: `config-overrides` and `compute-overrides` take a JSON or YAML object (inline, `@file`, or `-` for stdin), passed to the CLI unchanged; the template's guardrails decide which keys are allowed. YAML reads best as a block scalar, here on GitHub:
+
+  ```yaml
+      - uses: rfabric/cli/training-run@v0.1
+        with:
+          launch-template: trainer
+          experiment: ${{ vars.TRAINING_EXPERIMENT_ID }}
+          config-overrides: |
+            steps: 20000
+            batchSize: 16
+          compute-overrides: |
+            gpuCount: 2
+  ```
+
 - **`dir`**: the repository's launch template files. A pull request previews them (problems fail the step, nothing launches); a base-branch push applies them first, writing `image` and `code-version` into the template `launch-template` names.
 - **`replace-previous`**: cancels the runs this repository launched earlier from the same ref and template, so a pull request keeps one run.
 - **GitLab**: the job's `timeout:` also bounds its identity token: with `wait`, set it above `wait-timeout`.

@@ -21,32 +21,38 @@ rFabric takes the directory's launch template files in one call, compares each f
 
 ## The files
 
-`<directory>/launch-templates/<slug>.yaml` (or `.yml`, `.json`), one template per file:
+`<directory>/launch-templates/<slug>.yaml` (or `.yml`, `.json`), one template per file, here in the canonical rendering the CLI and the export write:
 
 ```yaml
-$schema: https://api.rfabric.io/api/definition-directories/schemas/launch_template.json
+# yaml-language-server: $schema=https://api.rfabric.io/api/definition-directories/schemas/launch_template.json
 formatVersion: 2
 kind: launch_template
 slug: act-pick-and-place
+architecture: act
+codeVersion: <commit the image was built from>
+datasetFormat: lerobot_v3
+defaultComputeConfig:
+  gpuCount: 1
+  image: <repository>@sha256:<64 hex>
+defaultConfig:
+  batchSize: 8
+  command:
+    - python
+    - /opt/trainer/train.py
+  steps: 20000
+guardrails:
+  allowedOverrideKeys:
+    - steps
+    - batchSize
+    - image
+  maxGpuHours: 4
+  maxRuntimeS: 14400
 name: ACT pick and place
 poolRef: <pool name>
-datasetFormat: lerobot_v3
-architecture: act
-defaultConfig:
-  command: [python, /opt/trainer/train.py]
-  steps: 20000
-  batchSize: 8
-defaultComputeConfig:
-  image: <repository>@sha256:<64 hex>
-  gpuCount: 1
-codeVersion: <commit the image was built from>
-guardrails:
-  allowedOverrideKeys: [steps, batchSize, image]
-  maxRuntimeS: 14400
-  maxGpuHours: 4
 requiredTags: []
 ```
 
+- The canonical rendering: line 1 the schema line, then `formatVersion`, `kind`, `slug`, then the other keys sorted by code point, nested keys too; a JSON file carries the schema URL as its first key `"$schema"`. A YAML file is one YAML 1.2 core document: only the core tags (str, int, float, bool, null, seq, map); no anchors, aliases, duplicate keys, `.inf` or `.nan`.
 - The header: `formatVersion` `2` (an integer), `kind` `launch_template`, `slug` (1 to 128 characters, unique in the workspace). No workspace id and no rFabric id anywhere.
 - The body is the create body of step 3 of `SKILL.md` without `workspaceId`, `slug`, `computeTargetId`, `computePoolId` and `simAssetVersionIds`, plus `tags` and `attributes`. In their place, references by name:
 
@@ -58,14 +64,14 @@ requiredTags: []
 
 - `codeVersion` only with `defaultComputeConfig.image`.
 - Every rule of a template created through `launch-templates.create` still applies: an image pinned by digest, a selectable pool or target, published sim assets.
-- The JSON Schema in the `$schema` line lets an editor check the file.
+- The schema line points an editor with the YAML language server at the file's JSON Schema, so it checks the file.
 - Evaluation definition files (`evaluation-definitions`) live in another directory: one request manages either launch template files or evaluation definitions, never both.
 
 ## Steps
 
 ### 1. Get the files
 
-`definition-directories.export` with query `workspaceId` and `kind` `launch_template` returns `files`, each a `path` and its `content`, one per template of the workspace (pool and target as names, sim assets as references, the image and `codeVersion` as stored). Write them into the directory. A preview of an unchanged export reports every entry `unchanged`.
+`definition-directories.export` with query `workspaceId`, `kind` `launch_template` and optionally `format` (`yaml`, the default, or `json`) returns `files`, each a `path` (`launch-templates/<slug>.yaml` or `.json`) and its `content`, one per template of the workspace (pool and target as names, sim assets as references, the image and `codeVersion` as stored). Write them into the directory, in the format it already uses: a template left under the other extension beside its export is a second file of the same slug. A preview of an unchanged export reports every entry `unchanged`.
 
 ### 2. Edit the files
 
@@ -134,7 +140,7 @@ The commands run in the repository; `--dir` defaults to `training`.
 
 | Step | CLI |
 | --- | --- |
-| Export | `rfabric training export [--dir <dir>]` |
+| Export | `rfabric training export [--dir <dir>] [--format yaml\|json]`; `yaml` by default. It refuses, writing nothing, when the directory already holds one of the templates with the other extension |
 | Preview | `rfabric training apply --preview [--dir <dir>]` |
 | Apply | `rfabric training apply [--dir <dir>] [--deprecate-removed] [--markdown <file>]` |
 | Apply with a pipeline's image | `rfabric training apply --image <slug>=<repository>@sha256:<digest> --code-version <commit>` (`--image` repeatable, `--code-version` only with it) |

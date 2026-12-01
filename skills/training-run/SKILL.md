@@ -258,8 +258,8 @@ To get the files: `checkpoints.download-url` returns `files[]` (`relativePath`, 
 | Pools | `rfabric compute-pool ls -f status=active` |
 | Create the template | `rfabric launch-template create --slug <slug> --data @template.json [--code-version <commit>]` |
 | Preview | `rfabric training run <template slug or id> --preview --experiment <experiment-id> [--dataset-version <id>]` |
-| Launch | `rfabric training run <template slug or id> --experiment <experiment-id> [--dataset-version <id>] [--config-overrides '{"steps":5000}'] [--compute-overrides '{"gpuCount":1}'] [--image <repository>@sha256:<digest> --code-version <commit>] [--base-model <id>] [--tag <tag>] [--idempotency-key <key>] [--wait]`; it prints the run and `App: <the run's page>`, and `--idempotency-key` keys only the launch |
-| Launch template files | `rfabric training export`, `rfabric training apply [--preview]` (`launch-template-files.md`) |
+| Launch | `rfabric training run <template slug or id> --experiment <experiment-id> [--dataset-version <id>] [--config-overrides 'steps: 5000'] [--compute-overrides 'gpuCount: 1'] [--image <repository>@sha256:<digest> --code-version <commit>] [--base-model <id>] [--tag <tag>] [--idempotency-key <key>] [--wait]`; each override flag takes a JSON or YAML object, inline, `@file` or `-` for stdin; it prints the run and `App: <the run's page>`, and `--idempotency-key` keys only the launch |
+| Launch template files | `rfabric training export [--format yaml\|json]`, `rfabric training apply [--preview]` (`launch-template-files.md`) |
 | Follow | `rfabric training-run wait <run-id>`, `rfabric training-run get <run-id>`; a wait exits 0 completed, 40 cancelled, 50 failed, 60 when `--wait-timeout` ran out (the run goes on) |
 | Metrics | `rfabric training-run chart-metrics <run-id> --tier overview [--series <name>]` |
 | Trainer output | `rfabric compute-attempt ls -f computeTaskId=<task-id>`, `rfabric compute-attempt logs <attempt-id> --tail 200` |

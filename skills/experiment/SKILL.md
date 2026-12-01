@@ -171,7 +171,7 @@ Before creating members, tell the user what it costs:
 | --- | --- |
 | List, create | `rfabric experiment ls [--search <text>] [--tag <tag>]`, `rfabric experiment create --field name=<name> --field hypothesis=<text>` |
 | From a template | `rfabric experiment-template ls`, `rfabric experiment from-template --template <template-id> --name <name> [--hypothesis <text>] [--tag <tag>]` |
-| Follow-up run | `rfabric training run <template slug or id> --experiment <experiment-id> --config-overrides '{"chunkSize":20}' --tag evaluationJob=<job-id>` (a parent on a pipeline's image: add `--image <image> --code-version <commit>`) |
+| Follow-up run | `rfabric training run <template slug or id> --experiment <experiment-id> --config-overrides 'chunkSize: 20' --tag evaluationJob=<job-id>` (`--config-overrides` takes a JSON or YAML object; a parent on a pipeline's image: add `--image <image> --code-version <commit>`) |
 | Find follow-ups | `rfabric training-run ls -f experimentId=<experiment-id> -f tag=evaluationJob=<job-id>` |
 | Diff two runs | `rfabric training-run diff --left <run-id> --right <run-id>` |
 | Leaderboard | `rfabric experiment leaderboard <experiment-id> --metric <series> --mode final [--limit 500]` |

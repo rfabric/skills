@@ -214,7 +214,7 @@ Calibration records attach camera calibration to data. `calibration-records.crea
 
 ## The rfabric CLI
 
-`--field key=value` repeats; `--data` takes a JSON literal or `@file`.
+`--field key=value` repeats; `--data` takes a JSON or YAML object, inline or `@file`.
 
 | Step | CLI |
 | --- | --- |

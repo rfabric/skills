@@ -245,5 +245,5 @@ Next: <open an incident, review a grant, export, or nothing>.
 | Query the audit log | `rfabric audit-log query --organization-id <org> [--actor-id <id>] [--action-class <class>] [--entity-type <t> --entity-id <id>] [--from <RFC3339>] [--to <RFC3339>] [--limit <n>]` |
 | Entity history | `rfabric audit-log entity-history --entity-type <type> --entity-id <id>` |
 | Device timeline | `rfabric audit-log device-timeline --device-id <id>` |
-| Export | `rfabric audit-log export --format csv --dest audit.csv [--filter '<json>'] [--cursor <cursor>]` |
+| Export | `rfabric audit-log export --format csv --dest audit.csv [--filter '<JSON or YAML object>'] [--cursor <cursor>]` |
 | Any other read | `rfabric api get '/api/security/posture?organizationId=<org>'` |

@@ -31,10 +31,12 @@ A definition directory is a folder of the user's repository holding one definiti
 | `suites/` | `suite` | a simulation suite (`simulation-suite`) |
 | `assets/` | `scene`, `object`, `robot_description` | a sim asset descriptor and the content it points at |
 
-- One definition per `.json`, `.yaml` or `.yml` file. Each starts with `formatVersion` `2` (an integer), `kind` and `slug`. No workspace id.
+- One definition per file: YAML (`.yaml`, `.yml`) or JSON (`.json`). Each starts with `formatVersion` `2` (an integer), `kind` and `slug`. No workspace id.
+- A YAML file is one YAML 1.2 core document: only the core tags (str, int, float, bool, null, seq, map); no anchors, aliases, duplicate keys, `.inf` or `.nan`.
+- The CLI and the export write each file in its canonical rendering. YAML: line 1 `# yaml-language-server: $schema=<schema URL>`, then `formatVersion`, `kind`, `slug`, then the other keys sorted by code point, nested keys too. JSON: the schema URL as the first key `"$schema"`, then the same order. `simulation-suite` shows a suite file in its canonical rendering.
 - The other fields are those of the kind's create operation, with every id replaced by a reference: `criteriaRef`, `scenarioRef`, `metricRefs` (slugs), `targetRef` (a task slug).
 - A reference is `slug` or `slug@latest-published` (the version this apply publishes, else the newest published one), or `slug@<version>` (exactly that version). An rFabric id in a reference is refused.
-- JSON Schemas for editors: `https://api.rfabric.io/api/definition-directories/schemas/<kind>.json`, with `<kind>` one of `metric`, `criteria`, `scenario`, `protocol`, `suite`, `asset`.
+- JSON Schemas for editors: `https://api.rfabric.io/api/definition-directories/schemas/<kind>.json`, with `<kind>` one of `metric`, `criteria`, `scenario`, `protocol`, `suite`, `asset`. The schema line of a YAML file points an editor with the YAML language server at it.
 - Launch template files (`launch-templates/`, kind `launch_template`) are training, not evaluation: they live in their own directory and are applied separately (`training-run`). A request manages one family: a launch template file in this directory is a `kind_not_requested` problem.
 
 ## Steps
@@ -48,7 +50,7 @@ Your turn - your terminal, in the root of the repository
 Why: the starter files are written by the rfabric CLI on your machine, from the standard protocol of your workspace.
 Who: anyone signed in to the rfabric CLI (rfabric auth login).
 
-1. Write the definition files of a standard protocol (its protocol, its scenario and a skeleton criteria):
+1. Write the YAML definition files of a standard protocol (its protocol, its scenario and a skeleton criteria):
    rfabric eval init --template capability
    (templates are named by protocol type: smoke, regression, capability, robustness, ood, safety, recovery, human_relative, comparison, deployment_acceptance)
 
@@ -57,9 +59,9 @@ Bring back: tell me when the files are there.
 Then I: read them, adapt them with you, and preview the directory.
 ```
 
-Without the CLI, write the files yourself from the tables above and the body shapes in `SKILL.md`. A complete simulation starter (scene, scenario, suite, pipeline file) is in `simulation-suite`.
+Without the CLI, write the files yourself, in YAML in the canonical rendering above, from the tables above and the body shapes in `SKILL.md`. A complete simulation starter (scene, scenario, suite, pipeline file) is in `simulation-suite`.
 
-**Existing definitions.** `definition-directories.export` with `query` `workspaceId` and `kind`, repeated once per evaluation kind to export (`metric`, `criteria`, `scenario`, `protocol`, `suite`, `scene`, `object`, `robot_description`; the CLI asks for all eight), and optionally `protocol` (a slug, for one protocol with what it references and the suites over it), returns `files`, each a `path` and its `content`: write them into the directory. For each entry of `assetContents`, get the content of `simAssetVersionId` with `sim-assets.versions-fetch-url`, download it to `path` and check it against `contentHash`. A preview of an unchanged export reports every entry `unchanged`.
+**Existing definitions.** `definition-directories.export` with `query` `workspaceId` and `kind`, repeated once per evaluation kind to export (`metric`, `criteria`, `scenario`, `protocol`, `suite`, `scene`, `object`, `robot_description`; the CLI asks for all eight), optionally `protocol` (a slug, for one protocol with what it references and the suites over it) and `format` (`yaml`, the default, or `json`), returns `files`, each a `path` ending `.yaml` or `.json` and its `content`: write them into the directory, in the format the directory already uses. A definition left under the other extension beside its export is a second file of the same slug (`slug_duplicate`). For each entry of `assetContents`, get the content of `simAssetVersionId` with `sim-assets.versions-fetch-url`, download it to `path` and check it against `contentHash`. A preview of an unchanged export reports every entry `unchanged`.
 
 ### 2. Edit the files
 
@@ -146,8 +148,8 @@ The commands run in the repository; `--dir` defaults to `eval`. The CLI reads th
 
 | Step | CLI |
 | --- | --- |
-| Scaffold | `rfabric eval init [dir] [--template <type>] [--ci <provider>] [--adapter <simulator>]` |
-| Export | `rfabric eval export [--dir <dir>] [--protocol <slug>]` |
+| Scaffold | `rfabric eval init [dir] [--template <type>] [--ci <provider>] [--adapter <simulator>]`; writes YAML definition files |
+| Export | `rfabric eval export [--dir <dir>] [--protocol <slug>] [--format yaml\|json]`; `yaml` by default. It refuses, writing nothing, when the directory already holds one of the definitions with the other extension |
 | Preview | `rfabric eval apply --preview [--dir <dir>]` |
 | Test-run | `rfabric eval test-run --dir <dir> --candidate <subject-id> [--changed] [--suite <slug>] [--baseline <subject-id>]` |
 | Apply | `rfabric eval apply [--dir <dir>] [--deprecate-removed]` |
