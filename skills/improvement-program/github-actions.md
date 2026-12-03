@@ -187,7 +187,7 @@ rFabric cannot read a repository's deploy keys: the user's word is the check her
 | Signal | What it means | Do |
 | --- | --- | --- |
 | No workflow run for an `rsi/` branch | the workflow file is not in the commit the agent branched from | follow "Order matters": the reference Artifact's source commit must contain the workflow |
-| Run fails at `rfabric experiment get` with a refused token exchange | the identity token does not match the trust; the CLI prints the token's issuer and audience and the audience expected | compare with `credentials.list-client-trusts`: `repository_id` (a re-created repository has a new id), `ref` pattern, and `id-token: write` in the workflow |
+| Run fails at `rfabric experiment get` with `token_exchange_refused` (CLI exit 5) | auth refused the identity token; the CLI prints auth's explanation, reason code and any next step | use the given reason; compare the relevant claim with `credentials.list-client-trusts`, or check `id-token: write` if the job cannot obtain a token |
 | Run fails at `rfabric experiment get` with not found or forbidden | the credential is scoped to another Workspace, or lacks `training` `read` | `credentials.list-clients`: `workspaceId` and `permissions`; create a new credential when wrong (a credential's scope does not change) |
 | Experiment shows `"rsi.buildError"` | the build or the registry login failed; the value links the run | the user fixes the build; that Experiment concludes `inconclusive` |
 | Images reported, the training launch is refused or the run fails to pull the trainer image | rFabric cannot read the trainer image from its registry | `compute-setup` (Container registry access) |

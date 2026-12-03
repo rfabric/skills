@@ -188,7 +188,7 @@ The response holds `build` (`status` `active`, `expiresAt`) and `artifact` (`sta
 
 ### C. Upload the layers the build lacks
 
-1. `artifact-builds.get`: `layers` maps each role to `uploaded`. Skip the uploaded ones.
+1. `artifact-builds.get`: `layers` maps each role to `uploaded`. Skip the uploaded ones. The `inference_server` layer, which names a `repository`, always reads `uploaded`: its image stays in the registry and is read there by digest, so only the weights tar moves.
 2. Per missing layer, `artifact-builds.layers-upload` (path `id`, `role`). The grant is issued for the size and SHA-256 the manifest declares.
    - `kind` `single`: send the whole file to `url` with `method` and `headers`.
    - `kind` `multipart`: send part n (from byte (n-1) x `partSizeBytes`, the last part shorter) to its `url` in `parts`, keep each `etag`, then `artifact-builds.layers-upload-complete` with `uploadId` and every `{"partNumber", "etag"}`.

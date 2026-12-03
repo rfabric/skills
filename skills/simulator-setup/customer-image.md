@@ -1,6 +1,6 @@
 # Customer simulator image
 
-Read this when the user chose "Customer simulator image" in `SKILL.md`: their task needs simulator code of its own. It carries step 2 (build and push) and the profile body for step 3.
+Read this when the user chose "Customer simulator image" in `SKILL.md`: their task needs simulator code of its own and they register the profile by hand. It carries step 2 (build and push) and the profile body for step 3. In a connected repository a `simulators` entry of rfabric.yaml does all of this instead (`SKILL.md`, Decisions).
 
 ## What the image must contain
 
@@ -61,8 +61,8 @@ Who: someone with Docker (buildx) and push rights on the registry.
      docker buildx imagetools inspect <registry>/<repository>:<tag>
    Copy the line "Digest: sha256:...".
 
-6. Print what the program declares:
-     docker run --rm --platform linux/amd64 <registry>/<repository>:<tag> rfabric-simulator capabilities --program <module>:<Class>
+6. Print what the image declares:
+     docker run --rm --platform linux/amd64 <registry>/<repository>:<tag> rfabric-simulator describe --program <module>:<Class>
 
 Creates: one image in your registry. rFabric gets no access from this step; a private registry is connected separately.
 Undo: delete the image tag in your registry. Do that only when no published profile pins its digest.
@@ -82,9 +82,9 @@ Notes for filling it in:
 ## After the push
 
 1. Check the reference has the form `<registry>/<repository>@sha256:<64 hex>`. A tag is refused at publish with `image_not_pinned`.
-2. Read the capability document:
-   - `programs` and `transports` are empty: the program declares nothing. Leave `capabilities` out of the profile `spec`; rFabric then skips the format, embodiment and mission checks when a scenario is published, and a scenario the program cannot run fails at run time instead.
-   - otherwise: use the document as `capabilities`. The profile's `transport` must be one of its `transports`.
+2. Read the declaration step 6 printed: its `simulator` holds `programs`, `adapter` (the engine) and `capabilities`.
+   - `capabilities` with empty `programs` and `transports`: the program declares nothing. Leave `capabilities` out of the profile `spec`; rFabric then skips the format, embodiment and mission checks when a scenario is published, and a scenario the program cannot run fails at run time instead.
+   - otherwise: use `capabilities` as the profile's `capabilities`. The profile's `transport` must be one of its `transports`, and its `adapter` the declared engine.
 3. Register the profile (below), publish it (`SKILL.md` step 4).
 4. rFabric first reads the image at a suite preflight: `sim-suites.preflight` lists it in `imageChecks` with `role` `simulator`, or reports a blocker (`container_registry_not_connected`, `image_access_denied`, `image_not_found`, `image_platform_mismatch`). That step is in `simulation-suite`; tell the user the image is unproven until then.
 

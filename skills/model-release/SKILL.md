@@ -82,12 +82,12 @@ Done when: `models.get` shows `status` `candidate`, and for an import `weightVer
 
 Approval needs the model in `evaluated`. Only rFabric sets that, from an evaluation report.
 
-- Run the protocol with the model as subject: `evaluation-job`. Only a passing report whose subject is the **model** moves it to `evaluated`. A report on its Artifact (simulation suites take an Artifact) or on its Checkpoint does not: the model then needs an evaluation of its own.
+- Run a protocol with the model as subject (`evaluation-job`) or evaluate its Artifact (`simulation-suite`). An eligible passing report on either moves the model to `evaluated`; a checkpoint subject alone does not. Test runs and evaluations from unproven workflow executions cannot supply approval evidence.
 - A later report of the same job that does not pass clears the evidence and returns an `evaluated` model to `candidate`.
 - `models.evaluations` shows the results per protocol beside a comparison version (`against`, else the deployed or next older version); `models.compare` sets several versions side by side. Show the user the primary result against the version robots run now.
 - For the approver, say how the evidence was produced: in `evaluation-jobs.report`, the `runs` of `provenance` give per run the `executionSource` (`manual`: a person ran it by hand, named in `executedBy`).
 
-Evidence is what a report recorded, never what a person typed. Do not send `evaluationResults` in any call. A model without a passing report of its own is not ready for approval: say so and run the evaluation.
+Evidence is what a report recorded, never what a person typed. Do not send `evaluationResults` in any call. A model without an eligible passing report is not ready for approval: say so and run the evaluation.
 
 Done when: `models.get` shows `status` `evaluated` and `evaluationResults.reportId`.
 

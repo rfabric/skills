@@ -87,7 +87,7 @@ Done when: `sim-assets.list-versions` shows the version `published` in each targ
 | Import a catalog entry | `rfabric sim-asset catalog import <key> [--format <f>]... [--robot <id>] --wait` |
 | Resolve a repository URL | `rfabric sim-asset resolve <url> [--revision <revision>]` |
 | Import from a repository | `rfabric sim-asset import <url> [--revision <revision>] [--path <path>] (--asset <asset-id> \| --name <n> --slug <s>) --wait`; it resolves for you, `--path` is needed when the URL names no file |
-| Upload local files | `rfabric sim-asset create-version <asset-id> --format <f> [--root-path <path>]`, then `rfabric sim-asset upload <version-id> <file>` |
+| Upload local files | `rfabric sim-asset create-version <asset-id> --format <format> [--root-path <path>] [--embodiment <file>]`, then `rfabric sim-asset upload <version-id> <file>`. Pass the robot's JSON or YAML embodiment to define its interface on the version |
 | Convert to MJCF or OpenUSD | `rfabric sim-asset convert <version-id> --format mjcf\|openusd --wait` |
 | Check its source for an update | `rfabric sim-asset source-update <version-id>`; it prints the `rfabric sim-asset import` command of the update |
 | Publish a version | `rfabric sim-asset publish <version-id>` |

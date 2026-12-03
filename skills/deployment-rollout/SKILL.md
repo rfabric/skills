@@ -29,6 +29,8 @@ A call that changes what robots run is marked **Changes robots**, with **Which**
 
 When robots fail on the way: section "When robots fail".
 
+A deployment requested from Git (a `deployments` entry of rfabric.yaml, on a protected tag under the repository's Deploy grant, or Run on the entry) arrives here as a Deployment of the artifact its required evaluations passed on, `pending` or, when the workspace needs no approval, `approved`: `ci-integration` (its training page) covers the request; approval, start, advance and rollback continue from step 4. Deleting the tag or the entry changes no robot.
+
 ## Before you start
 
 - **Permissions** (`introspect.whoami`): `deployment:approve` to approve and `deployment:rollback` to roll back, both as a signed-in person (a service credential is refused). The built-in roles `owner` and `admin` carry them; `operator` and `member` do not. The other steps need access to the workspace.

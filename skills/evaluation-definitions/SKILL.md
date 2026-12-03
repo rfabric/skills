@@ -1,7 +1,7 @@
 ---
 name: evaluation-definitions
 description: >-
-  Published, immutable evaluation definitions (metrics, criteria, a scenario and a protocol) that fix what an evaluation measures and what passes. Use when asked to create, clone, edit, version, publish or deprecate an evaluation metric, criteria, scenario or protocol, write or test a grading expression (CEL), set run counts or acceptance gates, keep definitions as files in a repository (preview, apply, export), test-run a draft, share a definition with the organization, or set a standing baseline. Not for simulation scenarios and suites (`simulation-suite`) or launching an evaluation (`evaluation-job`).
+  Published, immutable evaluation definitions (metrics, criteria, a scenario and a protocol) that fix what an evaluation measures and what passes. Use when asked to create, clone, edit, version, publish or deprecate an evaluation metric, criteria, scenario or protocol, write or test a grading expression (CEL), set run counts or acceptance gates, write an evaluation entry of rfabric.yaml (check, test run, export), test-run a draft, share a definition with the organization, or set a standing baseline. Not for simulation scenarios and suites (`simulation-suite`) or launching an evaluation (`evaluation-job`).
 ---
 
 # Evaluation definitions
@@ -32,7 +32,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 7 | Publish | agent | `evaluation-metrics.publish`, `evaluation-criteria.publish`, `evaluation-scenarios.publish`, `evaluation-protocols.publish` | none |
 | 8 | Maintain, share, set a baseline | agent | see steps 8 to 10 | none |
 
-Definitions kept as files in the user's repository follow another path: read [definition-directory.md](definition-directory.md) in this skill's directory.
+Evaluations kept in the user's repository are entries of its rfabric.yaml: read [rfabric-yaml.md](rfabric-yaml.md) in this skill's directory.
 
 ## Before you start
 
@@ -63,7 +63,7 @@ Definitions kept as files in the user's repository follow another path: read [de
 | Option | Choose when | Consequence |
 | --- | --- | --- |
 | Registry: drafts created through operations (recommended to start) | a few definitions, edited in conversation or in the app's Builder | each definition is published on its own, in dependency order |
-| Definition directory: files in the user's repository | the team reviews changes in pull requests, or a pipeline publishes | the whole directory is applied at once; once a pipeline applies it, those slugs change only through the files (`definition_repository_managed`) |
+| rfabric.yaml: an `evaluations` entry in the user's repository | the team reviews changes in pull requests, and the check `rFabric` judges every pull request | one entry becomes criteria, protocol and, in simulation, scenario and suite; merging publishes them, and from then on they change only through the file (`definition_repository_managed`) |
 
 **What the protocol fixes** (frozen at publish; a change means another version)
 
@@ -83,7 +83,7 @@ List each kind with `query` `{"workspaceId": "wks_..."}`. The lists return the w
 
 - Standard library rows have `isSystemManaged` `true` and `workspaceId` `null`. Protocols: one `standard-<type>` per `protocolType`, and robot starters tagged in `meta` (`robotTypes`, `starterTemplate`). Metrics such as `task_success` and `progress_score` are there too: pin them, do not redefine them.
 - Library rows are read-only (edit, new version, deprecate: `FORBIDDEN` 403). Clone to change one.
-- A row whose `ci` is not `null` is managed from a repository: change it through its files ([definition-directory.md](definition-directory.md)).
+- A row whose `ci` is not `null` is managed from a repository: change it through its rfabric.yaml ([rfabric-yaml.md](rfabric-yaml.md)).
 
 Tell the user what exists and what you propose to start from.
 
@@ -206,9 +206,9 @@ Done when: `evaluation-protocols.get` shows `status` `published` with `published
 
 A standing baseline is the one EvaluationJob a protocol version's later evaluations are compared against in a workspace.
 
-- `evaluation-protocols.replace-standing-baseline` with body `{"workspaceId": "wks_...", "baselineJobId": "evj_..."}`. The job must belong to the same workspace and protocol version and must not be a test run. It replaces the previous designation: say which job it replaces.
+- `evaluation-protocols.replace-standing-baseline` with body `{"workspaceId": "wks_...", "baselineJobId": "evj_..."}`. The job must belong to the same workspace and protocol version. Test runs and jobs launched by an unproven workflow execution cannot be standing baselines. This replaces the existing designation: say which job it replaces.
 - `evaluation-protocols.list-standing-baseline` with `query` `workspaceId` returns `baselineJobId`, `baselineReportId`, `designatedAt` and `ageHours`, or `data` `null` when none is set.
-- A new protocol version starts without a baseline. A pipeline that runs suites with an automatic baseline replaces the designation after each passing run on the base branch (`ci-integration`).
+- A new protocol version starts without a baseline. A connected repository's merge makes its passing evaluation job the baseline later pull requests are compared with (`ci-integration`), and `rfabric sim run --baseline auto` on its base branch designates each passing job.
 
 ## Problems
 
@@ -217,7 +217,7 @@ A standing baseline is the one EvaluationJob a protocol version's later evaluati
 | `FORBIDDEN` 403 whose message says the actor lacks an evaluation permission | the user may not author, or may not publish | name the permission (Before you start); an organization admin grants it, or an `owner` or `admin` publishes the drafts you prepared |
 | `FORBIDDEN` 403 "system-managed" or "organization shared-library" | the row belongs to the standard or organization library | clone it into the workspace and edit the clone |
 | `FORBIDDEN` 403 naming `evaluation.safetyPublishRoles` | the workspace limits who publishes safety definitions | someone with a listed role publishes |
-| `definition_repository_managed` 409 | the slug is published from a repository; `details` has `repository`, `directoryPath`, `commit` | change the file there ([definition-directory.md](definition-directory.md)) |
+| `definition_repository_managed` 409 | the slug is published from a repository; `details` has `repository`, `directoryPath`, `commit` | change the entry in that rfabric.yaml ([rfabric-yaml.md](rfabric-yaml.md)) |
 | `CONFLICT` 409 on update: "immutable" | the version is `published` or `deprecated` | create a new version, edit that |
 | `CONFLICT` 409 on publish | already published, deprecated, or a publish check failed; the message lists every problem | fix each listed reference or rule, publish again |
 | `VALIDATION_ERROR` 422 on save | an expression does not parse or reads an unknown root, or a field is wrong; `details` names it | fix it; test expressions first (step 4) |
@@ -242,7 +242,7 @@ A standing baseline is the one EvaluationJob a protocol version's later evaluati
 - `evaluation-job`: evaluate a checkpoint, model or artifact under the protocol, on a real robot by hand or as replay.
 - `simulation-suite`: write the simulation scenario, put it with a `simulation` protocol into a suite, and launch it.
 - `evaluation-grading`: execute by-hand runs at the robot, and grade the runs of a human-graded protocol.
-- `ci-integration`: apply a definition directory and gate merges from a pipeline.
+- `ci-integration`: connect the repository, so every pull request is judged by the published evaluations and merging publishes.
 
 ## The rfabric CLI
 

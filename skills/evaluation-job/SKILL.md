@@ -158,9 +158,9 @@ When the job is terminal its `reportId` is set. `evaluation-jobs.report` returns
 
 Say what a pass changed, because it happens without another call:
 
-- Model subject: a `candidate` model becomes `evaluated`. Approval is a separate decision: `model-release`.
+- Model or artifact subject: an eligible passing report moves the subject's model from `candidate` to `evaluated`. Approval is a separate decision: `model-release`.
 - `deployment_acceptance` protocol: the pending Deployments of the evaluated Artifact (or of the Artifacts of the evaluated Model) are approved, when the person who launched the job held `deployment:approve` at launch. The rollout's start gate asks for this passing report: `deployment-rollout`. A report that does not pass approves nothing.
-- A test-run report (`testRun` `true`) changes nothing and is never evidence.
+- A test-run report (`testRun` `true`) changes no release state and never counts as evidence. If the job read has `workflowExecutionId`, use `workflow-executions.get` to check `proven`: an unproven execution cannot supply release or model approval evidence or a standing baseline.
 
 ### 6. Diagnose failures
 
@@ -223,8 +223,9 @@ Evidence does not stay forever: `evaluation-retention.list-budgets` shows, in da
 - Each occurrence is an ordinary job. It pins the newest published version of the protocol at launch, and runs with the launch permissions its creator had when the schedule was created.
 - Without `startAt` the first occurrence is one interval from now. A schedule that fell behind launches once, not once per missed interval.
 - Read `evaluation-schedules.get`: `nextRunAt`, `lastLaunchedAt`, `lastJobId`, and in `meta` the `lastError` of an occurrence that could not launch: `message`, `blockers` (each a `code` of Problems; empty when no preflight refused it) and `at`. The jobs it launched: `evaluation-jobs.list` with `scheduleId`.
-- Pause with `evaluation-schedules.update` (`enabled` `false`), change `intervalS` or `nextRunAt` the same way, remove with `evaluation-schedules.delete`. `evaluation-schedules.run-due` with `workspaceId` launches every due schedule now; it returns `launched` (`scheduleId`, `jobId`) and `failed` (`scheduleId`, `error`, `blockers`).
-- Simulation protocols cannot be scheduled here (`simulation_requires_suite`).
+- Pause with `evaluation-schedules.update` (`enabled` `false`), change `intervalS` or `nextRunAt` the same way, remove with `evaluation-schedules.delete`. `evaluation-schedules.run-due` with `workspaceId` launches every due schedule now; it returns `launched` (`scheduleId`, `jobId`, `workflowExecutionId`) and `failed` (`scheduleId`, `error`, `blockers`).
+- Simulation protocols cannot be scheduled here (`simulation_requires_suite`). A simulation evaluation recurs from its repository instead: `when: nightly` or `weekly` on its rfabric.yaml entry (`ci-integration`).
+- A schedule with `workflowId` set is a connected repository's `when: nightly` or `weekly` and has no job template. Each occurrence starts one workflow execution for every definition directory whose published rfabric.yaml names that cadence. `launched` can list the same `scheduleId` several times, with a different `workflowExecutionId` and null `jobId` in each entry. Edit that definition directory's rfabric.yaml to change it; update and delete answer `definition_repository_managed`.
 
 ## Cancel
 

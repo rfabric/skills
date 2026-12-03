@@ -45,6 +45,7 @@ Managing existing versions (list, compare, golden, deprecate, archive, correct) 
 | Freeze a curated dataset | The user built a selection with a recipe (`dataset-curation`) | `datasets.versions` with only `name` and `semver`: members, splits and seed come from the recipe; the recipe stops matching new episodes; every member dataset is finalized |
 | Freeze a candidate composition | The selection came from a ruleset or composition operations (`dataset-curation`) | `dataset-versions.proposals`; splits are the ones `composition.split` assigned, none when it was not run; source datasets are not finalized for you (step 3); the freeze can be held until someone with `dataset:finalize` approves it |
 | Finalize only | The user wants the dataset locked now, without a version | `datasets.finalize`; no DatasetVersion exists afterwards |
+| Freeze a `datasets` entry of rfabric.yaml | The recipe lives in the user's repository (`ci-integration`); merging publishes it without freezing by default | Freeze in the app, `rfabric run dataset <name>`, or `workflow-submissions.create` with `integrationConnectionId`, `workspaceId` and `run` `{"section": "datasets", "name": "<name>"}`. Run in the app uses the recipe from the default branch's last successful proven publish; `workflow-executions.get` reports the result in `datasetVersions` (`name`, `semver`). An entry with `when: merge` can explicitly freeze a version. |
 
 ## Steps
 
