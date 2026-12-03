@@ -65,7 +65,7 @@ To register a method the user builds themselves, read [workspace-method.md](work
 | vibration trends per robot | `platform-vibration-trends` | `metric` |
 | speech as text, sound events, who speaks when | `platform-audio-transcription`, `platform-sound-events`, `platform-voice-activity` | `transcript`, `tag`, `speechSegment` |
 | video, transcripts or GPS redacted before others read them | `platform-visual-redaction`, `platform-transcript-redaction`, `platform-geospatial-redaction` | `rendition`, `transcript` |
-| something none of these measure | a workspace method: [workspace-method.md](workspace-method.md) | what its manifest declares |
+| something none of these measure | a workspace method: [workspace-method.md](workspace-method.md) | what its code declares |
 
 **How it runs.**
 
@@ -126,7 +126,7 @@ Report from the response, before launching:
 | --- | --- |
 | `episodes`, `durationS` | size of the scope |
 | `methods[]`: `episodes`, `covered`, `inputEpisodes`, `episodeRuns`, `includedBy`, `skipReason` | per method: how many episodes it will process, how many are already covered, which methods were added because another needs them, and which will not run and why |
-| `compute`: `batches`, `gpuSeconds`, `cpuSeconds`, `wallSeconds`, `pools` | the compute estimate and where it runs |
+| `compute`: `batches`, `gpuSeconds`, `cpuSeconds`, `wallSeconds`, `costMicrosPerEpisode`, `ceiling`, `pools` | the compute estimate and where it runs: about how much one episode costs (an estimate on the pools' prices), and `ceiling` `costMicros`, the most the run can spend |
 | `checks[]` with `status` `pass`, `warn`, `fail` | `input` (episodes lacking the stream a method reads), `quota` (the estimate against the monthly allowance), `overlap` (a run already working on the same thing, with its `operationIds`) |
 
 | `skipReason` | Meaning | Do |
@@ -259,11 +259,11 @@ They need a signed-in CLI with the workspace set (`rfabric config set workspace 
 | Step | CLI |
 | --- | --- |
 | List methods | `rfabric enrichment enrichers list [--managed platform\|tenant]`, `rfabric enrichment enrichers get <registration-id>` |
-| Show and set the switches | `rfabric enrichment pass show [--dataset <dataset-id>]`, `rfabric enrichment pass set <enricher> --enabled [--required]`, `rfabric enrichment pass clear <enricher>` |
+| Show and set the switches | `rfabric enrichment pass show [--dataset <dataset name or id>]`, `rfabric enrichment pass set <enricher> --enabled [--required]`, `rfabric enrichment pass clear <enricher>` |
 | Place a platform method | `rfabric enricher-placement set <enricher> --pool <pool-id>`, `rfabric enricher-placement clear <enricher>` |
-| Preview, then launch | `rfabric enrichment run --dataset <dataset-id> --enricher <enricher> [--missing-only] --preview`, then the same without `--preview` |
+| Preview, then launch | `rfabric enrichment run --dataset <dataset name or id> --enricher <enricher> [--missing-only] --preview` (a dataset by its name, as rfabric.yaml names it, or its id), then the same without `--preview` |
 | Follow | `rfabric operation follow <operation-id>`, `rfabric enrichment jobs list --operation <operation-id>` |
-| Coverage and gaps | `rfabric enrichment coverage [--dataset <dataset-id>]`, `rfabric enrichment gaps list <enricher>` |
+| Coverage and gaps | `rfabric enrichment coverage [--dataset <dataset name or id>]`, `rfabric enrichment gaps list <enricher>` |
 | Read records | `rfabric enrichment descriptions`, `rfabric enrichment tags --key <key>`, `rfabric enrichment findings`, `rfabric enrichment facets` |
 | Resume or cancel a job | `rfabric enrichment jobs resume <job-id>`, `rfabric enrichment jobs cancel <job-id>` |
 | Cancel a run | `rfabric operation cancel <operation-id>` |

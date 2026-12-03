@@ -8,7 +8,7 @@ description: >-
 
 The user ends up with a published, launchable definition of what a policy is tested on, and a running or finished evaluation job for a candidate. The entities:
 
-- **EvaluationScenario** (`evs_...`): one simulated mission: the adapter profile and sim asset versions it pins, the robot's observation and action contract, the mission, limits, faults, and the parameter axes (`variables`) it varies.
+- **EvaluationScenario** (`evs_...`): one simulated mission: the adapter profile and sim asset versions it pins, the mission, limits, faults, and the parameter axes (`variables`) it varies. The robot's observation and action contract (its embodiment) is not part of the scenario: it is the robot version's, or the world version's when the robot is part of the scene.
 - **EvaluationCell** (`evcl_...`): one site profile x operation x robot profile the workspace claims to cover, with a `coverageStatus`.
 - **SimSuite** (`ssut_...`): pinned scenarios over a matrix of cells under one protocol. It is what gets launched.
 - **EvaluationProtocol** (`evp_...`): the acceptance rules. Its `rolloutPlan` `seeds` are crossed with every parameter combination; its `protocolType` decides whether the verdict gates a release.
@@ -31,7 +31,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 7 | Launch | agent, user confirms the cost | `sim-suites.launch` | - |
 | 8 | Follow the job | agent | `evaluation-jobs.progress`, `evaluation-jobs.get` | until `completed`, `failed` or `cancelled`; `projectedCompletionAt` estimates it |
 
-Definitions kept as files in a Git repository follow another path: read `definition-directory.md` in this skill's directory instead of steps 2 to 5.
+Definitions kept in a Git repository are an `evaluations` entry of its rfabric.yaml (`evaluation-definitions`): one entry becomes the scenario, the suite and its advisory cell, published on merge. Skip steps 2 to 5 for them.
 
 This skill launches and follows the job. The report (verdict, failures, exports, comparisons) is `evaluation-job`, from its step "Read the verdict".
 
@@ -51,7 +51,7 @@ This skill launches and follows the job. The report (verdict, failures, exports,
 
 | What | Provided by |
 | --- | --- |
-| A published adapter profile, and published sim asset versions for the world and robot | `simulator-setup`, `sim-asset-build` |
+| A published adapter profile, and published sim asset versions for the world and robot, the robot version (or the world version, when the robot is part of the scene) carrying the embodiment | `simulator-setup`, `sim-asset-build` |
 | A published protocol with `executionMode` `simulation` and seeds in `rolloutPlan` | `evaluation-definitions` |
 | A candidate: for a simulator that runs in a container, an artifact (`art_...`) whose `inference_server` layer names a container image | `artifact-build` |
 | A compute pool that runs simulation attempts; for a gating protocol, an approved qualification of that pool | `compute-setup` |
@@ -129,7 +129,7 @@ Done when: `evaluation-cells.list` shows each cell the suite will name.
 | `simulation` `adapterProfileId` | the published profile: the workspace's own or a platform profile |
 | `simulation` `siteProfileKey`, `operation`, `robotProfileKey` | the cell this scenario lands on (step 2) |
 | `simulation` `assets` | `world`, `robot`, `inputs`: published sim asset version ids of the workspace |
-| `simulation` `embodiment` | what the simulated robot offers the candidate: control rate, action groups, state components, cameras, sensors. Only parts the profile's `capabilities` list |
+| `simulation` `assets` `robot` | the robot version whose `embodiment` (control rate, action groups, state components, cameras, sensors) is what the simulated robot offers the candidate; null when the robot is part of the world, whose version then carries it. The embodiment is set on the sim asset version (`sim-assets.create-versions`), only with parts the profile's `capabilities` list |
 | `simulation` `initialState`, `mission` | start pose, instruction, observers (measurements reduced to one value) and end conditions |
 | `simulation` `faults` | `[{ "kind", "atSimS", "durationS", "params" }]`; `kind` must be a key of the profile's simulator `faultArgv` |
 | `simulation` `readiness` | the topics and transforms that must be present, and `warmupS`, before the mission starts |
@@ -140,7 +140,7 @@ Done when: `evaluation-cells.list` shows each cell the suite will name.
 Rules that save a failed publish:
 
 - Use names (joints, bodies, sites, cameras, keyframes) exactly as the sim asset inventory of the world or robot version lists them. An SDF link is `<model>::<link>`.
-- Do not send `size` or `names` beside `components` or `groups`: rFabric derives them (`embodiment_derived_field`).
+- In a sim asset version's `embodiment`, do not send `size` or `names` beside `components` or `groups`: rFabric derives them (`embodiment_derived_field`).
 - Two variables cannot bind the same scene parameter.
 - Seeds are not in the scenario. They are the protocol's `rolloutPlan` `seeds`, and every combination runs once per seed. To test generalization, the protocol should use seeds the policy was not trained on; changing them is a new protocol version (`evaluation-definitions`).
 
@@ -152,7 +152,7 @@ Done when: `evaluation-scenarios.get` shows the draft with the intended `variabl
 
 Before the call, tell the user: publishing freezes this version; it cannot be edited or unpublished, a change is a new version.
 
-`evaluation-scenarios.publish`. It checks the profile, the asset pins, the scene parameter bindings and, under a profile with `capabilities`, the formats, the embodiment, the mission and every name. A refusal lists each problem with its path in `details` (`issues` or `unsupported`): fix the draft and publish again.
+`evaluation-scenarios.publish`. It checks the profile, the asset pins, the scene parameter bindings and, under a profile with `capabilities`, the formats, the embodiment of the robot version (or the world's), the mission and every name. A refusal lists each problem with its path in `details` (`issues` or `unsupported`): fix the draft and publish again.
 
 Read the published scenario's `version` and `digest`: the suite pins both.
 
@@ -255,7 +255,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 | `adapter_profile_not_published` (422) | the scenario's profile is a draft, deprecated, or belongs to another workspace | publish it, or pin a published one (`simulator-setup`) |
 | 422 `VALIDATION_ERROR` on scenario publish naming an asset version | a pinned sim asset version is not a published version of the workspace | publish it (`simulator-setup`) |
 | `scene_parameter_unknown`, `scene_parameter_out_of_range` (422) | a variable binds a parameter the world does not declare, or exceeds its range; `details` has `variableKey` and `sceneParameter` | use a declared parameter and stay inside its range, or pin a world version that declares it |
-| `asset_format_unsupported`, `embodiment_unsupported`, `transport_unsupported` (422) | the profile's simulator cannot load that format or offer that embodiment part; `details` `unsupported` lists path and value | change the scenario, or choose a profile whose `capabilities` list it |
+| `asset_format_unsupported`, `embodiment_unsupported`, `transport_unsupported` (422) | the profile's simulator cannot load that format or offer that embodiment part; `details` `unsupported` lists path and value | pin a robot (or world) version whose embodiment the profile supports, or choose a profile whose `capabilities` list it |
 | `embodiment_invalid`, `mission_invalid` (422) with issue `name_unknown` | a name is not in the sim asset inventory | use the inventory's exact name |
 | same, with issue `inventory_missing` | a world or robot version (or a dependency) has no inventory | validate it again (`simulator-setup`), then publish |
 | `protocol_not_published`, `protocol_seeds_missing`, `protocol_not_simulation` | the protocol is a draft, has no seeds, or does not run in simulation | fix the protocol (`evaluation-definitions`); a new protocol version needs a new suite version |
@@ -270,7 +270,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 | `container_registry_not_connected`, `image_access_denied`, `image_not_found`, `image_platform_mismatch` | rFabric cannot read an image on the pool it would run on; the message names the role, image and pool | connect the registry or grant read access (`compute-setup`); push the image and use its digest; rebuild for the pool's platform |
 | 502 `UPSTREAM_ERROR` on preflight or launch | the image's registry could not be reached | retry later; nothing was created |
 | `idempotency_conflict` (409) | the key was used for a different launch | use a new key |
-| `definition_repository_managed` (409) | the scenario or suite is published from files in a Git repository | change the files and apply them (`definition-directory.md`) |
+| `definition_repository_managed` (409) | the scenario or suite is published from a repository's rfabric.yaml | change the entry there (`evaluation-definitions`) |
 | 409 on update | the definition is `published` or `deprecated` | make a new version |
 | Runs end `invalid` with `FAULT_NOT_APPLIED` | the simulator could not inject a fault | remove the fault or fix its `params` |
 
@@ -285,7 +285,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 
 - `evaluation-job`: read the report, the verdict and the failures; compare with the baseline.
 - `simulator-setup`, `sim-asset-build`: change the simulator or the scene the scenarios pin.
-- `ci-integration`: run the suite on every pull request.
+- `ci-integration`: judge every pull request with the evaluation, from the repository's rfabric.yaml.
 
 ## The rfabric CLI
 

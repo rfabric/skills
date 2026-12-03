@@ -1,7 +1,7 @@
 ---
 name: training-run
 description: >-
-  A policy trained on rFabric compute - a TrainingRun with metrics and checkpoints, launched from a LaunchTemplate that pins your trainer image. Use when asked to train, fine-tune or launch training (imitation learning on a dataset version, reinforcement learning in simulation), build a trainer image, create a training configuration (launch template) or keep it as a file, preview a launch's cost, follow a run, download a checkpoint, or cancel, retry, resume or diagnose a run. Not for runs trained elsewhere (`external-training-run`), comparing runs (`experiment`) or training from CI (`ci-integration`).
+  A policy trained on rFabric compute - a TrainingRun with metrics and checkpoints, launched from a LaunchTemplate that pins your trainer image. Use when asked to train, fine-tune or launch training (imitation learning on a dataset version, reinforcement learning in simulation), build a trainer image, create a launch template or a training entry of rfabric.yaml, preview a launch's cost, follow a run, download a checkpoint, or cancel, retry, resume or diagnose a run. Not for runs trained elsewhere (`external-training-run`), comparing runs (`experiment`) or training from a protected tag (`ci-integration`).
 ---
 
 # Train a policy on rFabric compute
@@ -22,7 +22,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 6 | Follow the run | agent | `training-runs.get`, `training-runs.chart-metrics`, `compute-attempts.list`, `compute-attempts.logs` | until `completed`, `failed` or `cancelled`; at most the runtime cap (24 hours unless the template sets one) |
 | 7 | Take the checkpoint | agent | `checkpoints.list`, `checkpoints.download-url` | none |
 
-Steps 1 to 3 happen once per trainer. A user who already has a LaunchTemplate starts at step 4. A pipeline that builds the trainer image and launches it is `ci-integration`.
+Steps 1 to 3 happen once per trainer. A user who already has a LaunchTemplate starts at step 4. A trainer kept in a repository is a `training` entry of its rfabric.yaml instead of steps 2 and 3: read `rfabric-yaml.md` in this skill's directory.
 
 ## Before you start
 
@@ -107,7 +107,7 @@ Done when: you hold `<registry>/<repository>@sha256:<64 hex>`. Nothing has pulle
 }
 ```
 
-- `slug` (required, 1 to 128 characters): unique in the workspace; the CLI, pipelines and template files name the template by it. A taken slug is refused with `launch_template_slug_taken` (409).
+- `slug` (required, 1 to 128 characters): unique in the workspace; the CLI and pipelines name the template by it, and a `training` entry of rfabric.yaml publishes the template whose slug is the entry's name. A taken slug is refused with `launch_template_slug_taken` (409).
 - `codeVersion` (optional): the commit the image was built from, so every run on this image records it. Accepted only with `defaultComputeConfig.image`; an update that changes the image without stating `codeVersion` clears it.
 - `defaultConfig`: `command` (required, a non-empty array of strings), optional `env` (string values). Every other top-level key is a parameter of the run.
 - Name the step count `steps` when the trainer has one: estimates are computed from it (step 4).
@@ -117,7 +117,7 @@ Done when: you hold `<registry>/<repository>@sha256:<64 hex>`. Nothing has pulle
 - Reinforcement learning: `"datasetFormat": null`, and `simAssetVersionIds` for what every launch stages unless it names its own list.
 - Leave out `computePoolId` and `computeTargetId` to place runs on the workspace's default compute target.
 - Change it later with `launch-templates.update`; launched runs keep the config they started with. A template with a non-null `ci` is managed from a repository: `launch-templates.update` and `launch-templates.delete` refuse it with `definition_repository_managed` (409), and the change goes into its file. `launch-templates.delete` refuses a template an improvement program uses with `launch_template_in_use` (409, `details.improvementProgramIds`).
-- Keep templates as files instead: a repository can hold its launch templates, applied by its pipeline or by hand, so a template changes through review like the trainer code. Read `launch-template-files.md` in this skill's directory when the user wants that, runs `rfabric training apply` or `rfabric training export`, or a template is refused with `definition_repository_managed`.
+- Keep the training in the repository instead: a `training` entry of rfabric.yaml is the trainer folder, its command, data, compute and `limit`; merging publishes it as a launch template, and its trainer image is built from the folder at each commit. Read `rfabric-yaml.md` in this skill's directory when the user wants that, runs `rfabric run training`, or a template is refused with `definition_repository_managed`.
 
 ### 4. Preview the launch
 
@@ -217,7 +217,7 @@ To get the files: `checkpoints.download-url` returns `files[]` (`relativePath`, 
 | `VALIDATION_ERROR` (422) with `violations` in `details` | a guardrail: `allowedOverrideKeys` (a key the template does not open, `image` included), `maxGpuCount`, `requiredTags` (tags missing) | drop the override or add the tags; opening a key is a template edit by an admin |
 | `VALIDATION_ERROR` (422), `details` `field` `codeVersion` | `codeVersion` without an image: on a launch without an `image` override, on a template without `defaultComputeConfig.image` | state `codeVersion` only with the image it describes |
 | `launch_template_slug_taken` (409) | another template of the workspace holds the slug; `details.launchTemplateId` names it | pick another slug, or update that template |
-| `definition_repository_managed` (409) on update or delete | the template is managed from a repository; `details` name the `repository`, `directoryPath` and `commit` | change its file there (`launch-template-files.md`) |
+| `definition_repository_managed` (409) on update or delete | the template is managed from a repository; `details` name the `repository`, `directoryPath` and `commit` | change its entry in that rfabric.yaml (`rfabric-yaml.md`) |
 | `launch_template_in_use` (409) on delete | an improvement program launches from it; `details.improvementProgramIds` | `improvement-program`: point the program at another template first |
 | `container_registry_not_connected`, `image_access_denied`, `image_not_found`, `image_platform_mismatch` (422) at the launch | on rFabric's pools and connected pools the trainer image check refused the launch: no connected container registry of the workspace or its organization serves the image's AWS account or Google Cloud project; the registry refuses the read; the image does not exist; or it is built for another platform than the pool's machines. The message names the image, the pool and the cause. Nothing was started | `trainer-image.md`, Where to push it; `compute-setup`, Container registry access; build for the platform the message names |
 | `UPSTREAM_ERROR` (502) at the launch | the image check could not complete | launch again: it is retryable; repeated: check the registry is reachable |
@@ -259,7 +259,7 @@ To get the files: `checkpoints.download-url` returns `files[]` (`relativePath`, 
 | Create the template | `rfabric launch-template create --slug <slug> --data @template.json [--code-version <commit>]` |
 | Preview | `rfabric training run <template slug or id> --preview --experiment <experiment-id> [--dataset-version <id>]` |
 | Launch | `rfabric training run <template slug or id> --experiment <experiment-id> [--dataset-version <id>] [--config-overrides 'steps: 5000'] [--compute-overrides 'gpuCount: 1'] [--image <repository>@sha256:<digest> --code-version <commit>] [--base-model <id>] [--tag <tag>] [--idempotency-key <key>] [--wait]`; each override flag takes a JSON or YAML object, inline, `@file` or `-` for stdin; it prints the run and `App: <the run's page>`, and `--idempotency-key` keys only the launch |
-| Launch template files | `rfabric training export [--format yaml\|json]`, `rfabric training apply [--preview]` (`launch-template-files.md`) |
+| A training entry of rfabric.yaml | `rfabric init --train ...`, `rfabric check`, `rfabric run training <name> [--again]` (`rfabric-yaml.md`) |
 | Follow | `rfabric training-run wait <run-id>`, `rfabric training-run get <run-id>`; a wait exits 0 completed, 40 cancelled, 50 failed, 60 when `--wait-timeout` ran out (the run goes on) |
 | Metrics | `rfabric training-run chart-metrics <run-id> --tier overview [--series <name>]` |
 | Trainer output | `rfabric compute-attempt ls -f computeTaskId=<task-id>`, `rfabric compute-attempt logs <attempt-id> --tail 200` |

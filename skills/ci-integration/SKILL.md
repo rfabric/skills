@@ -1,20 +1,21 @@
 ---
 name: ci-integration
 description: >-
-  A CI pipeline that signs in to rFabric without a stored secret and runs simulation suites as a merge check and release gate, or launches training on the image it built. Use when the user wants rFabric in GitHub Actions, GitLab CI, Bitbucket Pipelines or another CI system, a pipeline's service credential or trust, a suite as a required check, a release gate against a baseline, training from CI, a pipeline's verdict or cancellation, or a refused sign-in fixed. Not for authoring a suite or launching it by hand (`simulation-suite`).
+  A Git repository run by rFabric from one rfabric.yaml: a constant CI file builds what changed, and rFabric answers every pull request with the check rFabric. Use when the user wants rFabric in GitHub Actions, GitLab CI or Bitbucket Pipelines, to write or check rfabric.yaml, connect a repository, read or require the check, train or deploy from a protected tag, start, resume or cancel a run, or add CI jobs of their own. Not for defining a suite in rFabric by hand (`simulation-suite`).
 ---
 
-# CI integration
+# Run rFabric from a repository
 
-The user ends up with a pipeline in their repository that signs in to rFabric with the CI provider's own identity token, runs a simulation suite against the image it built, and fails unless the candidate passes. A pipeline that launches training instead follows `training.md` in this skill's directory: read it when the user wants to train from CI.
+A definition directory holds one rfabric.yaml declaring its models, training, evaluations, simulators, enrichment, datasets and deployments. The constant CI file builds what changed and hands the event to rFabric. rFabric tracks each definition directory separately and combines the results into one `rFabric` check per pull request or merge commit. Each tag gets its own check. The pipeline ends after submission and does not wait for training or evaluation.
 
 | Entity | Id | What it is |
 | --- | --- | --- |
-| service credential (`ClientCredential`) | client id `rf_svc_...` | the machine identity the pipeline signs in as, with its own permission map |
-| trust (`ClientCredentialTrust`) | `cctr_...` | which identity tokens of the CI provider may sign in as that credential: an issuer and claim conditions |
-| SimSuite | `ssut_...` | the pinned simulated scenarios the pipeline runs |
-| EvaluationJob | `evj_...` | one run of a suite; it records the build that launched it as `ci` |
-| EvaluationReport | `evrp_...` | the job's verdict |
+| connected repository (`IntegrationConnection` of category `repository`) | `intconn_...` | one GitHub, GitLab or Bitbucket repository, the workspaces its CI acts in and the registry its images go to. Its CI uses the provider's identity token with audience `rfabric`: no client ID, no secret |
+| repository grant (`RepositoryGrant`) | `rgrt_...` | what the repository's CI may start: Check and Publish (on from the start), Train, Deploy and Robot evaluation (off until an owner or admin turns them on) |
+| image build (`ImageBuild`) | `imgb_...` | one build folder built at one commit, with its digest. It is proven only when rFabric's workflow or the rFabric builder built it |
+| workflow execution (`WorkflowExecution`) | `wfe_...` | the work of one event for one definition directory, with one workflow step (`wfs_...`) per operation: build, publish, freeze, enrich, train, package, evaluate, deploy |
+
+What the file holds, its rules and what each section becomes: read `rfabric-yaml.md` in this skill's directory before you write or change rfabric.yaml. Training and releases from a protected tag: `training.md`.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -22,255 +23,232 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 
 | # | Step | Who | Operations | Wait |
 | --- | --- | --- | --- | --- |
-| 1 | Check what the pipeline will run | agent | `introspect.whoami`, `workspaces.list`, `sim-suites.list`, `credentials.list-clients`, `workspaces-settings.get-effective` | - |
-| 2 | Find the repository's identifier | agent with a shell where the CI system's file gives a command; otherwise user, CI provider | - | - |
-| 3 | Create the service credentials and their trusts | agent | `credentials.create-clients`, `credentials.list-client-trusts` | - |
-| 4 | Add the variables and the pipeline file | agent with a shell for the commands the CI system's file names; otherwise user, CI provider | - | - |
-| 5 | Run the first pipeline | user pushes, agent follows | `evaluation-jobs.list`, `evaluation-jobs.get`, `evaluation-jobs.progress` | the job, bounded by `wall-deadline` (default 7200 seconds) |
-| 6 | Read the verdict | agent | `evaluation-jobs.report`, `evaluation-reports.junit` | - |
-| 7 | Make the check required | user, CI provider | - | - |
+| 1 | Check where the user stands | agent | `introspect.whoami`, `workspaces.list`, `integration-connections.list`, `workspaces-settings.get-effective` | - |
+| 2 | Write rfabric.yaml and the CI file | agent with a shell (`rfabric init`); otherwise agent writes the files | `definition-directories.export` | - |
+| 3 | Check the file | agent | `definition-directories.create` (`preview`) | - |
+| 4 | Connect the repository | agent | `integration-connections.repositories` | - |
+| 5 | Install rFabric on the repository | user, at the CI provider; agent verifies | `integration-connections.get` | until `verified` |
+| 6 | First pull request, and its check | user pushes (or agent: setup pull request); agent follows | `integration-connections.setup-pull-request`, `workflows.list`, `workflow-executions.list`, `workflow-executions.get`, `workflow-steps.list` | the execution |
+| 7 | Merge, then require the check | user, at the CI provider; agent follows | `workflow-executions.list` | the merge's execution |
 
-Steps 2, 4 and 7 are written out per CI system. Read the one file for the user's CI, in this skill's directory:
+Steps 5 and 7 and the CI file differ per provider. Read the one file for the user's CI, in this skill's directory:
 
 | CI system | File |
 | --- | --- |
-| GitHub Actions | [github-actions.md](github-actions.md) |
-| GitLab CI | [gitlab-ci.md](gitlab-ci.md) |
-| Bitbucket Pipelines | [bitbucket-pipelines.md](bitbucket-pipelines.md) |
-| Jenkins, CircleCI, Buildkite, Azure Pipelines, any other | [other-ci.md](other-ci.md) |
+| GitHub Actions | `github-actions.md` |
+| GitLab CI | `gitlab-ci.md` |
+| Bitbucket Pipelines | `bitbucket-pipelines.md` |
+| Jenkins, CircleCI, Buildkite, Azure Pipelines, any other | `other-ci.md` |
 
 ## Before you start
 
-- **Permissions**: creating, rotating and revoking service credentials needs `credential:create`, `credential:rotate` and `credential:revoke`; the built-in roles `owner` and `admin` carry them. Designating a baseline by hand needs `evaluationDefinition:author`. Check the `permissions` map of `introspect.whoami`.
-- **Needs**:
-  - a published SimSuite: `simulation-suite`;
-  - a compute pool that runs it, with a simulator: `compute-setup`, `simulator-setup`;
-  - a controller image that runs as a suite's candidate: `artifact-build` says what the image must do;
-  - a registry the suite's pool can pull that image from. On rFabric's pools and connected pools an image in Amazon ECR or Google Artifact Registry is pulled through the container registry connected to the workspace or its organization, and an image on any other registry host must be publicly readable: `compute-setup`;
-  - on the CI side: rights to edit repository settings (variables, branch rules) and to push a pipeline file;
-  - only for an image build that installs a private rFabric Python package: read access to it, with one GitHub token for all of them (the secret RFABRIC_PACKAGES_TOKEN). They are `rfabric-candidate` and `rfabric-simulator` for a repository started with `rfabric eval init` (end of Decisions), and `rfabric-trainer` for a trainer image that installs it (`training.md`). rFabric grants it; ask your rFabric contact before you start.
+- **Permissions**: connecting a repository, turning grants on and opening the setup pull request need `credential:create` (built-in roles `owner`, `admin`) and write access to every workspace the repository acts in. Checking the file needs `simSuite:launch`. Starting a run needs the permission of what it starts: `training:launch` (a training), `simSuite:launch` (an evaluation), `dataset:finalize` (a dataset), `deployment:create` (a deployment). Read them with `introspect.whoami`.
+- **Needs**: a workspace with compute that runs simulation, and for training a GPU pool (`compute-setup`); a registry the CI can push to and rFabric's pools can pull from (Decisions); for a model's evaluations, a robot model and a scene (rfabric.yaml names them; `sim-asset-build` builds a scene from a prompt).
 - **Ask the user**:
 
 | Input | Why | How to find it or default |
 | --- | --- | --- |
-| CI system and repository | selects the trust's issuer and the file to read | ask |
-| Base branch | the only branch the publishing credential trusts | `main` |
-| What to run | the wrapper's `suite` or `dir` input | `sim-suites.list` shows the published suites; a non-null `directoryPath` means the suite comes from a definition directory |
-| Candidate | `image` (built by the pipeline) or `candidate` (a fixed artifact) | image built by the pipeline |
-| Registry for the image, and whether the image may be public | the pool must be able to pull it | the CI provider's registry when the image may be public; else Amazon ECR or Google Artifact Registry |
+| Provider, repository path, default branch | the connection | `owner/name`, `group/project` or `workspace/repo`; use the repository's actual default branch |
+| Workspaces the repository acts in | a CI job acts only there | `workspaces.list`; the first is the connection's own |
+| What they want first | the first entry of rfabric.yaml | check a policy in simulation on every pull request (recommended), train on their data, publish an enrichment method, or bring existing definitions into Git |
 
 ## Decisions
 
-**What the check runs.** This decides the credentials below.
+**Registry.** Images stay in the user's registry; rFabric stores none, and its pools pull them to run them.
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| `suite` | the suite is authored in rFabric | runs the slug's latest published version, or exactly `slug@version` |
-| `dir` | the repository holds the evaluation definitions as files | a push to the base branch publishes the directory; a pull request runs the published suites and test-runs its changes separately, never as the verdict |
+| The provider's registry (GitHub Container Registry, GitLab Container Registry) | GitHub or GitLab, images may be public | the build job pushes with its own job token. rFabric's pools pull public images only; a private one needs a self-hosted pool signed in to that registry (`compute-setup`) |
+| Amazon Elastic Container Registry (ECR) or Google Artifact Registry (GAR) | GitLab or Bitbucket, with the rFabric builder enabled | the rFabric builder pushes through the workspace's container registry connection (`compute-setup`), which needs push as well as pull |
 
-**How many credentials.**
+On GitHub, use GitHub Container Registry for the required check. The reusable workflow does not sign in to ECR or GAR, so a build that needs to push there fails, and the API refuses `rfabricBuilder: true`. A separate job can push with its own registry credentials, but that push does not count as build proof.
 
-| Option | Choose when | Consequence |
+The `repository` field of `registry` is the image repository prefix. Each build folder is pushed to `<prefix>/<folder>:<recipeHash>`.
+
+**Who builds.** A required check, a baseline or a release counts only a build rFabric holds proof for: the commit, the recipe hash and digest from a builder the change cannot edit. Reuse requires the same recipe hash and platform. The submit job sends `builtDigest` from the build job and `digest` from the registry; a mismatch is `unproven` with `digest_mismatch`, and a missing build output stops submission.
+
+| Provider | Proven by | Consequence |
 | --- | --- | --- |
-| Two: base branch and pull request | the check runs a definition directory (`dir`), or uses `baseline: auto` | a pull request job cannot publish definitions or move the baseline, so it cannot weaken its own check |
-| One launch-only credential with one trust per ref | the check runs one published suite (`suite`) with no baseline or an explicit one | one client id to configure and to replace when it expires; the pipeline can launch and cancel, never publish |
+| GitHub | rFabric's reusable workflow, which the CI file calls | nothing to decide |
+| GitLab | rFabric's template, when it is the project's CI/CD configuration file; otherwise the rFabric builder | `gitlab-ci.md` |
+| Bitbucket | the rFabric builder (`rfabricBuilder` true): rFabric reads the repository through its provider app and builds the changed folders on its own compute | off: every result is unproven and no check can pass |
 
-**How the pipeline signs in.** Fixed when the credential is created: a credential with trusts never gets a secret, and a credential with a secret never gets a trust.
+**Pull request budget.** `pullRequestBudget` `wallDeadlineS` (60 to 86400; the app says "Minutes per evaluation job") caps the real time each pull request evaluation job may take. Pull request work never touches baselines, release evidence or search.
 
-| Option | Choose when | Consequence |
-| --- | --- | --- |
-| Trust (recommended) | GitHub Actions, GitLab CI, Bitbucket Pipelines, or another issuer whose tokens carry `repository_id`, `project_id` or `repositoryUuid` | nothing to store or rotate; only the named repository and refs can sign in |
-| Client secret | any other CI, or a self-managed CI that rFabric cannot reach over public https | a secret shown once, kept in the CI's secret store, rotated by hand |
-
-No repository yet: `rfabric eval init <name> --ci github|gitlab|bitbucket --adapter mujoco|gazebo|isaac-sim` writes a controller, a definition directory of YAML files and the pipeline file. With a shell, run it yourself after the user approves; without one, hand it over as a "Your turn" block. Use that pipeline file in step 4 instead of the one in the CI system's file: it runs `dir`, so create two credentials. Its image build installs the private rFabric Python packages (the candidate and simulator libraries) and reads a GitHub token for them (the secret RFABRIC_PACKAGES_TOKEN the file names; Needs). Then continue at step 2.
+**Setup pull request.** `setupPullRequest` true lets rFabric open the pull request that adds rfabric.yaml and the CI file (step 6); default off.
 
 ## Steps
 
-### 1. Check what the pipeline will run
+### 1. Check where the user stands
 
-1. `introspect.whoami`: note `org` and confirm `credential` holds `create`.
-2. `workspaces.list`: the workspace the pipeline works in.
-3. `sim-suites.list` with `workspaceId` and `status` `published`: confirm the suite and note its `slug`, `version` and `protocolId`. No published suite: stop, that is `simulation-suite`.
-4. `credentials.list-clients` with `organizationId`: reuse an enabled credential for this repository instead of creating a duplicate; note each one's `expiresAt`.
-5. When a candidate artifact already exists (`artifacts.list`), dry-run the launch with `sim-suites.preflight` (`subjectType` `artifact`, `subjectId`). It creates nothing. `ok` false lists `blockers`: fix them now, because the pipeline stops on the same ones (Problems). `imageChecks` says per image whether the pool can read it. Its `plan` gives `runs`, `estimatedWorkerHours` and `gpuHours`: tell the user that this is what every pipeline run uses from the workspace's compute quota. The wrapper inputs `max-worker-hours`, `max-parallel-gpu` and `max-parallel-cpu` (all three or none) cap one run.
-6. With `image`: every run registers the built image as an Artifact of a Model (named after the last path segment of the image repository unless the wrapper's `model-name` or `model` says otherwise; created on the first run). A Model that is not approved yet can be packaged only when the workspace setting `artifact.preApprovalPackaging` is true. Read it with `workspaces-settings.get-effective`. When `value` is false, put the choice to the user before the first run (`artifact-build` owns it: it applies to everyone in the workspace; rollouts still need an approved Model); on their yes, `workspaces-settings.replace` with that key and body `{"value": true}`.
+1. `introspect.whoami`: note `org`; connecting needs `credential` `create`.
+2. `workspaces.list`: the workspaces the repository will act in.
+3. `integration-connections.list` with `organizationId` and `category` `repository`: a connection whose `config` `repository` is this repository already exists (reuse it); `status` says whether it is installed.
+4. `workspaces-settings.get-effective` for `artifact.preApprovalPackaging`: every build of a model is registered as an Artifact of a Model that is not approved yet, which only that setting allows. When `value` is false, put the choice to the user before the first push (`artifact-build` owns it: it applies to everyone in the workspace; rollouts still need an approved Model); on their yes, an owner or admin calls `workspaces-settings.replace` with that key and body `{"value": true}`.
 
-The `credentials.*` operations answer without the `data` envelope: the body is the object itself (`credentials`, `trusts`), and a refusal is `{"error": "<code>", "error_description": "..."}`.
+### 2. Write rfabric.yaml and the CI file
 
-Done when: you can name the suite, the workspace, the credentials to create, and where the image goes.
+With a shell, in a clone of the repository, run `rfabric init` after the user approves it. It lists what it finds (folders with a Dockerfile, robot descriptions, scenes), asks what the user wants first, writes rfabric.yaml and the provider's CI file for the repository's default branch, and prints the Connect repository link. It never picks between two candidates: it asks, or without a terminal names the flag that chooses (`--build`, `--robot-description`). An existing GitLab or Bitbucket pipeline file is never replaced: it adds the include (and the `test` stage if the GitLab stage list omits it) or the step and its triggers, and shows the diff. `rfabric init --from-workspace` brings the workspace's existing definitions into Git as rfabric.yaml with their embodiment files and asset content.
 
-### 2. Find the repository's identifier
+Without a shell, write the files yourself: rfabric.yaml from `rfabric-yaml.md`, the CI file exactly as the provider's file gives it. Existing definitions: `definition-directories.export` with `workspaceId` (optionally `evaluation`, a protocol slug) returns rfabric.yaml, the embodiment files, per asset path the sim asset version to download its content from, and in `omitted` what rfabric.yaml cannot state, with the reason. Show the user each file before writing it.
 
-Your turn 1 in the CI system's file. The trust pins the repository by an identifier that survives a rename; a name can be re-registered by someone else.
+### 3. Check the file
 
-### 3. Create the service credentials and their trusts
+`definition-directories.create` with `action` `preview` writes nothing. Body: `workspaceId`, `path` (the definition directory path, `""` at the root), `files` (rfabric.yaml and each YAML file it names as `{"path", "content"}`), `assetContents` (per asset path: `contentHash`, `contentSize`; for an asset folder, `rootPath`), and `expand` true to see every entity with its defaults. For a connected repository preview, send `integrationConnectionId` with `ci` so ownership and proven builds are resolved as that repository. `rfabric check` does this when the checkout identifies a single matching connection. It also packs asset folders, and exits 0 when valid or 3 with problems.
 
-Say before each call what the credential is: a machine identity in the organization that can launch and cancel evaluation jobs in the workspace (and, for the base-branch one, publish definitions), usable only by pipelines of the named repository and refs. `credentials.create-clients`, once per credential. Pull request credential on GitHub Actions:
+Tell the user:
 
-```json
-{
-  "name": "robot-ci-pull-request",
-  "organizationId": "org_...",
-  "workspaceId": "wks_...",
-  "permissions": {
-    "simSuite": ["launch"],
-    "evaluationJob": ["launch", "cancel"],
-    "artifact": ["read", "create", "build"],
-    "model": ["read", "create"]
-  },
-  "trusts": [
-    { "issuer": "https://token.actions.githubusercontent.com", "conditions": { "repository_id": "123456789", "ref": "refs/pull/*/merge" } }
-  ]
-}
-```
-
-| Credential | Permissions | Trust conditions |
-| --- | --- | --- |
-| pull request | `simSuite`: `launch`; `evaluationJob`: `launch`, `cancel`; with `image` also `artifact`: `read`, `create`, `build` and `model`: `read`, `create` | the repository identifier and the pull request condition |
-| base branch | the same; with `dir` also `evaluationDefinition`: `author`, `publish` and `simAsset`: `publish`; with `baseline: auto` also `evaluationDefinition`: `author` | the repository identifier and the exact base branch |
-| single launch-only | as pull request | one trust per ref: base branch, pull request |
-
-- Issuer and condition values per CI system are in its file. A condition is claim to pattern: `*` matches any run of characters, everything else matches itself. All conditions of a trust must match; any one matching trust admits the token.
-- The repository identifier condition is exact, never a `*`. On a credential that can publish, the branch condition is exact too.
-- `workspaceId` scopes the credential to that workspace; the pipeline then needs no workspace input.
-- The response has `clientId`, `clientSecret` (null with trusts), `expiresAt` and each trust's `audience`. A credential has a fixed lifetime and cannot be extended: tell the user the `expiresAt` date and that from that day the pipeline's sign-in is refused until they replace the credential (Rotate or remove). `expiresAt` in the request shortens the lifetime, never extends it.
-- More refs later (a release tag, a second branch): `credentials.create-client-trusts` with `issuer` and `conditions`. `credentials.list-client-trusts` shows what a credential trusts.
-
-**Client secret instead.** Omit `trusts`; the response then carries `clientSecret` once. Say before the call that the secret will appear in this conversation, and offer the alternatives: in the rFabric app, Settings > Service credentials > New service credential with "Signs in with: Secret", or `rfabric credential create` in the user's own terminal. Never run that command from your shell: it prints the secret, and its output would enter the conversation. Afterwards find the credential with `credentials.list-clients` and continue from its `clientId`.
-
-Done when: `credentials.list-client-trusts` returns the intended `issuer` and `conditions` for each client id, and you have the `audience`.
-
-### 4. Add the variables and the pipeline file
-
-Your turn 2 in the CI system's file, filled in with the client ids and `audience` from step 3 and the suite from step 1. Client ids are not secrets: they go in plain variables.
-
-### 5. Run the first pipeline
-
-Ask the user to push the pipeline file on a branch and open a pull request (with `dir`: push to the base branch first, so the directory is published; a pull request cannot pass before that).
-
-Tell the user what a run does, so nothing surprises them:
-
-| In order | What it changes in rFabric |
+| Field | Say |
 | --- | --- |
-| signs in with the CI provider's identity token | nothing; each attempt is in the identity audit trail |
-| with `image`: registers the image | an Artifact of the image (the same image registered again returns the same Artifact); on the first run a Model |
-| checks the launch | nothing: blockers are listed and the step ends with exit code 1 |
-| launches and waits | one EvaluationJob, which uses the workspace's compute quota; the step ends with its verdict |
+| `problems` | each as `<path>:<line>  <field>: <message>`; nothing runs until they are fixed |
+| `entries` | per entry: `create`, `version` or `unchanged`, and what it becomes |
+| `removed` | entries the file no longer holds, and `usedBy` |
+| `triggers` | what each event would run: each step's `operatorType`, cases, episodes, compute and limit. Each step has a nullable `refusal`: preview leaves it null because it does not read repository grants |
+| `unchecked` | checks that need asset content rFabric receives with the first push |
 
-1. Find the job: `evaluation-jobs.list` with `workspaceId` and `ciHeadCommit` (the pull request's head commit), `ciCommit` (the commit the pipeline checked out, which on a pull request can be a merge commit) or `ciRef` (the git ref of the run). Its `ci` shows the repository, `ref` and `pipelineUrl`; `appUrl` opens it in the app.
-2. Follow it: `evaluation-jobs.get` until `status` is `completed`, `failed` or `cancelled`; `evaluation-jobs.progress` gives `runsByStatus` and `projectedCompletionAt`.
-3. No job after the rFabric step started: the step ended before the launch. Ask for the step's last log lines and match them in Problems.
+Done when `problems` is empty and the user agrees with what the triggers would run.
 
-The job stops by itself at `wall-deadline` even when the pipeline is gone. A retried step in the same pipeline run returns the same job instead of launching a second one.
+### 4. Connect the repository
 
-Done when: a job with this repository in `ci` reaches a terminal `status`.
+Say before the call: rFabric creates the connection for this repository and, once installed, a credential its CI jobs sign in with (no secret anywhere), with the grants Check and Publish on and Train off. `integration-connections.repositories` with `organizationId`, `provider`, `repository`, `defaultBranch`, `workspaceIds`, `registry`, `pullRequestBudget` and, as decided, `rfabricBuilder` and `setupPullRequest`. The connection starts `pending`, with `installationUrl` on GitHub (valid one hour; `integration-connections.get` returns a fresh one).
 
-### 6. Read the verdict
+To edit a connected repository, `integration-connections.update` takes only changed `RepositoryConnectionSettings` in `config`: `workspaceIds`, `registry`, `pullRequestBudget`, `rfabricBuilder` and `setupPullRequest`. Do not send provider-owned fields from the read response.
 
-`evaluation-jobs.report` for the job. Report `conclusionStatus` and `operationalClassification`, the first failed entry of `gateChain`, and `reasonCodes`. `evaluation-reports.junit` returns the failed cases as JUnit XML, the same cases the CI system shows as test results.
+The same flow is in the rFabric app: Integrations > CI/CD > the provider > Connect repository. `rfabric init` prints its link with the repository filled in.
 
-| `operationalClassification` | Step exit code | Meaning | Do |
-| --- | --- | --- | --- |
-| `complete_pass` | 0 | the candidate passed | nothing |
-| `behavioral_failure` | 10 | the candidate failed the suite | read the failing gate and the failed cases; fix the candidate |
-| `inconclusive` | 20 | not enough valid evidence, or no published suite matched | read the gate's reason; with `dir`, check the suites are published and the filters match |
-| `infrastructure_failure` | 30 | the runs could not produce evidence (image pull, simulator crash) | read the report's `diagnostics`; not a statement about the candidate |
-| `cancelled` | 40 | cancelled, or the deadline or wait ran out | check who cancelled; raise `wall-deadline` if the suite needs longer |
+### 5. Install rFabric on the repository
 
-Every other exit code carries no verdict: 1 a blocked launch check, a refused sign-in or a failed wait; 2 a wrong suite reference or input; 3 problems in the definition directory; `rfabric help exit-codes` lists the rest. Every non-zero code fails the step. Never advise turning one into a pass.
+The provider file's first "Your turn": GitHub installs the rFabric GitHub App from `installationUrl`; GitLab and Bitbucket give rFabric an access token. A token is a secret: the user enters it on the repository's page in the app (Access token) or with `rfabric integration-connection install <id>` in their own terminal, never in this conversation. Through the installation rFabric writes the check, reads the protection of the Train and Deploy grants, confirms what a pipeline states about its event and, when allowed, opens the setup pull request and builds.
 
-A report with `testRun` true is never a verdict: it comes from a pull request's test run of unpublished definitions.
+Done when `integration-connections.get` shows `status` `verified` and `config` `repositoryId` set.
 
-Done when: the user has the verdict, the failing gate if any, and the link to the job.
+### 6. First pull request, and its check
 
-### 7. Make the check required
+Get the files onto a branch with a pull request: the user pushes them (with a shell, do it yourself after they approve), or, with `setupPullRequest` on, `integration-connections.setup-pull-request` with `files` (rfabric.yaml, the CI file and the YAML files rfabric.yaml names; at most 20 text files) opens it from the branch `rfabric/setup-...`. Asset files (scenes, robot descriptions) are not carried: they go in a commit of their own.
 
-Your turn 3 in the CI system's file. Do it only after one pipeline has passed on the base branch, so the check exists and can pass.
+Follow it:
 
-## Scheduled runs
+1. `workflows.list` with `integrationConnectionId` and `workspaceId`: the repository's one Workflow.
+2. `workflow-executions.list` with `workflowId`, newest first: match the pull request and commit in `inputs`, then read the definition directory's `path` from the same object. If there are no executions after the pipeline ends, read the check or the pipeline's output.
+3. `workflow-executions.get`: `status` (`running`, `waiting`, `completed`, `failed`, `cancelled`), `proven`, `trainingRuns`, `artifacts`, `deployments`, `waiting`, and in `inputs` the `problems` of rfabric.yaml and the `refusal` of a trigger.
+4. `workflow-steps.list` with `executionId`: each step's `status`, `error`, and in `outputs` the evaluation job, training run or artifact it started (`evaluation-job` reads a report).
 
-- **Simulation suites**: use the CI system's scheduler (its file has the snippet). Each scheduled pipeline launches a new job.
-- **Other protocols** (real robot, replay): an EvaluationSchedule (`evsc_...`) in rFabric. `evaluation-schedules.create` with `workspaceId`, `name`, `protocolId`, `subjectType`, `subjectId` and `intervalS` (at least 60); `evaluation-schedules.list` shows `nextRunAt` and `lastJobId`; `evaluation-jobs.list` with `scheduleId` lists every job it launched; `evaluation-schedules.update` with `enabled` false pauses it; `evaluation-schedules.delete` removes it. A simulation protocol is refused with `simulation_requires_suite` (422).
+The first pull request has no published evaluation to be judged by: the check says "nothing is required yet", and the proposed evaluation runs as a test run shown separately.
 
-## Release gate with a baseline
+### 7. Merge, then require the check
 
-A release gate runs the candidate and the version in production through the same cases and blocks the release unless the candidate is no worse.
+A merge publishes a definition directory once its proven builds and publish step succeed. A proven merge with only `when` changes publishes even with neither step. Evaluations may still be running; a failure does not undo the publish. Passing evaluations of proven model builds can set the standing baseline. Follow each definition directory's merge execution as in step 6.
 
-- Pass the production artifact as the wrapper's `baseline`, and pin the suite as `slug@version` so a newly published version does not change the gate under a release.
-- The protocol needs `statistics.nonInferiorityMargin`; without it a job with a baseline is `inconclusive`. Only a protocol whose `protocolType` is `deployment_acceptance` couples the verdict to an rFabric release; any other still gives the CI verdict. Check with `evaluation-protocols.get`.
-- A tag pipeline needs a trust whose condition admits the tag (the CI system's file has the condition). Add it with `credentials.create-client-trusts` to the credential the release pipeline passes as `client-id`.
-- **Standing baseline**: with `baseline: auto` the base-branch pipeline runs without a baseline and designates each passing job as its protocol's standing baseline; other refs compare against it. `evaluation-protocols.list-standing-baseline` (`workspaceId`) shows `baselineJobId` and `ageHours`, or `data` null when none is designated. To set it by hand: `evaluation-protocols.replace-standing-baseline` with `workspaceId` and `baselineJobId`, a job of the same workspace and protocol that is not a test run.
-- A later deploy stage finds the verdict by commit: `evaluation-jobs.list` with `ciCommit` and `conclusion` `pass`.
+Then the provider file's last "Your turn": require the check on the default branch. Do it once an evaluation has passed on the default branch, so the check exists and can pass.
 
-## Cancel
+## Reading the check
 
-Cancelling the pipeline cancels the job on GitHub Actions and GitLab CI. On Bitbucket Pipelines a stopped step cannot. To stop a job yourself: `evaluation-jobs.cancel`. Say first that its runs stop and the job cannot be resumed. Cancelling a `cancelled` job is a no-op; a `completed` or `failed` job answers 409.
+The provider app writes one `rFabric` check for a pull request or merge commit. When it combines several definition directories, it labels each result by its file path: rfabric.yaml at the root and `<path>/rfabric.yaml` elsewhere. A separate check for each tag is `rFabric (<tag>)` on GitHub or a distinct status on GitLab and Bitbucket. Running work or a wait for a person stays `in_progress`; an unsubmitted definition directory stays `queued`. Both have no conclusion. Once all directory results settle, the first available conclusion decides: failure, cancelled, success, neutral.
 
-## Rotate or remove
-
-| Goal | Operation | Tell the user |
+| Title | Meaning | Who acts |
 | --- | --- | --- |
-| Stop one ref from signing in | `credentials.delete-client-trusts` | a credential keeps at least one trust |
-| Stop the pipeline's access | `credentials.delete-clients` | immediate and permanent: the credential can no longer be exchanged for tokens |
-| Replace a credential before `expiresAt` | step 3 for a new credential with the same permissions and trusts, then the user changes the client id variable in the CI system (step 4), then `credentials.delete-clients` for the old one | the client id changes, nothing else in the pipeline does; do it before the date, or the check fails on every run from that day |
-| New client secret | `credentials.clients-rotate` | the new secret appears once in this conversation: say so first; the old one works until `rotationExpiresAt` (24 hours), so the user updates the CI secret within that window |
-| Find unused credentials | `credentials.list-clients` | `stale` true means never used, or not in the last 30 days |
+| passed | every required evaluation passed on this build | nobody; it says what merging does |
+| did not pass | a gate failed; the first failed case, its replay and the command that reproduces it | the author: fix the model, or run it with `rfabric run evaluation <name>` |
+| `<successful>/<valid> succeeded, no gate` | a required evaluation without an acceptance gate fails the check if any valid case did not succeed | the author reads the cases and grades in the evaluation report |
+| inconclusive | too few valid cases | read which cases are missing or invalid; a simulator crash counts as neither success nor failure |
+| could not run | rfabric.yaml has problems (path and line when known), a build failed, an asset does not load, no compute, or a trigger was refused | the owner the text names |
+| nothing is required yet | no evaluation has passed on the default branch | merge |
+| waiting for its CI run | the commit has a definition directory whose submission has not reached rFabric | check its pipeline output |
+| removed | neutral on a pull request that deletes a published definition directory with no required evaluations; success when a merge publishes the removal | on a pull request, review the entries the merge will deprecate |
+| pending, trusted run required | no proof: a fork, an edited CI file, an image not built from this commit, a builder that is off | the text names what is missing and who supplies it |
+| still running | progress | wait; Cancel in the app stops it |
+| waiting for approval, waiting at the robot, waiting for grades | a person is next | the roles, robots and link the text names |
+| partly done | something finished, something did not, for example `Training act completed. Evaluation blocked: <cause>.` | fix the cause, then Resume, unless the trigger was refused |
+| cancelled | a new push replaced it, or someone cancelled | nothing |
 
-On the CI side, undo by deleting the variables and the pipeline file, and removing the required check.
+| Summary line | What it means |
+| --- | --- |
+| `Removed <section word> <name>` | The merge published and deprecated the listed entries. |
+| `Training did not start. <reason>` | The Train grant refused scheduled training. Evaluations that do not need that training still run; the execution cannot be resumed. The settled title is `partly done` if an evaluation completes, otherwise `could not run`. If nothing starts, read `Nothing started. <reason>`. |
+| `Evaluation <evaluation>, model <model> from this pull request` (or `from this commit`) | One evaluation runs on several models; report each model's result separately. Test runs likewise name the model on the `Test run under the proposed definition` or `Test run under the proposed gate` line. |
+
+The latest proven publish of each definition directory on the default branch selects required evaluations and their `when` rules. Required evaluations still count if their job cannot start or if the pull request deletes the definition directory that published them. Proposed definitions run as separate test runs. An evaluation with restricted results shows only the verdict. Inspect the check's **On merge** line for a robot evaluation the fleet's grant will refuse.
+
+## Grants: what Git may start
+
+`repository-grants.list` with `integrationConnectionId`. Check, Publish and Train exist from the connection on; Deploy and Robot evaluation are added per fleet with `repository-grants.create` (`integrationConnectionId`, `kind` `deploy` or `robot_evaluation`, `fleetId`, `enabled`). Turn one on or off with `repository-grants.update` (`enabled`; Train also `monthlyGpuHours` and `tagPattern`). Say first what the grant lets anyone who can push a matching tag start, and the budget.
+
+| Grant | Lets the repository |
+| --- | --- |
+| Check | run pull request work within the pull request budget |
+| Publish | publish on merge and set baselines |
+| Train | start training from a protected tag, `new data` or a schedule, within a monthly GPU-hour budget (`training.md`) |
+| Deploy | request a deployment of a fleet from a protected tag; its approval and start gates still decide (`training.md`) |
+| Robot evaluation | request evaluations with `where: robot` on a fleet; publishing those definitions needs no grant. An operator at the robot starts every run |
+
+Only Train and Deploy have `protection`: `protected`, `not_protected` or `unknown`. A repository administrator sets it in the provider (the provider file); `repository-grants.refresh-protection` reads it again. Train uses `tagPattern`; Deploy checks the tags of every deployment published for the grant's fleet on GitHub and GitLab. GitLab can prove protection through the deployment environment instead.
+
+## Run, resume, cancel
+
+- **Run a published entry** (Run in the app): `workflow-submissions.create` with `integrationConnectionId`, `workspaceId` and `run` (`section` `training`, `evaluations`, `datasets` or `deployments`, `name`, `again`). It uses the definition directory's latest proven publish and builds. Omit `definitionDirectoryPaths` for a run; that field applies only to CI events that submit definitions. A training identical to a finished run (same trainer build, datasets and config) answers that run (`reused` true); `again` true starts a new run under a new budget decision: say so first. An enrichment method runs through `enrichment`.
+- **From the working tree**: `rfabric run <section> <name>` in the repository (shell) builds what rFabric holds no proven build of, pushes with the user's own registry sign-in and starts the run. Its results are unproven: they satisfy no check, set no baseline and are no release evidence.
+- **Resume**: `workflow-executions.resume` (`evaluationJob:launch` and workspace write access) continues a `failed` execution from what finished; a finished training run is kept. Refused for an execution that lacks proof, whose rfabric.yaml has problems, or that a grant refused (push the tag again once fixed).
+- **Cancel**: `workflow-executions.cancel` (`evaluationJob:cancel` and workspace write access) stops an open execution. It stops jobs, runs and definition directory operations it started, not evaluation jobs or training runs it reused. A requested deployment stays subject to its own gates. A new pull request push cancels superseded open executions for the same definition directory.
+
+## CI jobs of the user's own
+
+Steps rFabric does not offer are ordinary CI jobs that call the CLI with `--output json` (for example `rfabric run training <name> --wait --output json`). Such a job is not rFabric's workflow, so it holds none of the repository's grants: it signs in as a service credential an owner or admin creates for it, with its own permissions and a trust that admits the provider's identity tokens. `credentials.create-clients` with `organizationId`, `workspaceId`, `permissions` and `trusts` (`issuer`, `conditions` with the exact repository identifier, which is the connection's `config` `repositoryId`, and the ref); the job sets RFABRIC_CLIENT_ID to the `clientId`, which is not a secret, and asks its provider for an identity token for the trust's `audience`. A credential has a fixed lifetime (`expiresAt`): tell the user the date. Its results are unproven and never satisfy the check. rfabric.yaml gets no shell steps, expressions or loops for these cases.
+
+| Provider | `issuer` | Repository condition | Ref condition |
+| --- | --- | --- | --- |
+| GitHub | `https://token.actions.githubusercontent.com` | `repository_id` | `ref`: `refs/heads/<branch>` |
+| GitLab | `https://gitlab.com` | `project_id` | `ref_path`: `refs/heads/<branch>` |
+| Bitbucket | `https://api.bitbucket.org/2.0/workspaces/<workspace>/pipelines-config/identity/oidc` | `repositoryUuid` | `branchName`: `<branch>` |
 
 ## Problems
 
 | Signal | What it means | Do |
 | --- | --- | --- |
-| `invalid_trust` (400) | the trust breaks a rule; `error_description` names it | fix the issuer (public https, no query or fragment) or the conditions (1 to 16, one exact repository identifier) |
-| `invalid_request` (400) | `expiresAt` past the allowed lifetime, or an unknown permission | drop `expiresAt`, or correct the permission map |
-| `permission_denied` (403) on a `credentials.*` operation | the user lacks the `credential` action named in the message | an organization owner or admin grants it, or creates the credential |
-| `credential_has_secret` (409) | a trust was added to a secret credential | create a new credential with `trusts` |
-| `last_trust` (409) | removing the only trust | revoke the credential with `credentials.delete-clients` instead |
-| `credential_has_no_secret` (409) | rotate on a trust credential | nothing to rotate |
-| Log: `token exchange for rf_svc_... refused (invalid_grant (Token exchange refused))` | rFabric refused the identity token. It does not say which check failed; the same log line gives the token's `iss` and `aud` and the `aud` rFabric expects | ask for the whole line, then check in order: the token's `aud` equals the trust's `audience`; its `iss` equals the trust's `issuer` byte for byte; the repository identifier matches; every ref condition matches this run (a GitHub pull request has `refs/pull/<n>/merge`, not the branch); the credential is enabled and not past `expiresAt`. `security.audit` (`organizationId`) lists each attempt as the event "auth.token-exchanged" with `outcome` `refused` or `issued` and the token's issuer and subject in `payload` |
-| Sign-in refused on every run from one day on | the credential passed `expiresAt` (`credentials.list-clients`) | Rotate or remove: replace the credential |
-| Log: "Not run: this pull request job cannot reach rFabric" | a pull request from a fork has no identity token | a maintainer pushes the commit to a branch of the repository and opens the pull request from it. Never give a fork a publishing credential |
-| Sign-in works on the base branch, refused on pull requests | two credentials: the pull request client id is unset, so the base-branch credential is used. One credential: it has no trust for pull requests | set the pull request client id (step 4), or add the trust with `credentials.create-client-trusts` |
-| Exit 1 with blocker `subject_not_runnable` | the candidate has no inference server image | pass `image`, or an artifact built from one: `artifact-build` |
-| Blocker `suite_not_published` | the suite version is a draft | publish it: `simulation-suite` |
-| Blocker `no_capable_pool` | no pool fits the suite's resources | `compute-setup`, or set the wrapper's `pool` |
-| Blockers `pool_not_qualified`, `cell_not_supported` | a gating suite on an unqualified pool or unsupported cells | qualify the pool (`compute-setup`) or choose supported cells (`simulation-suite`) |
-| Blockers `budget_exceeded`, `quota_exceeded` | the plan exceeds the launch budget or the workspace's compute quota | raise the budget inputs, narrow `cells`, or raise the quota (`compute-setup`) |
-| Blockers `container_registry_not_connected`, `image_access_denied`, `image_not_found`, `image_platform_mismatch` | the pool cannot read the candidate image where the pipeline pushed it, or the image is not built for the pool's machines; the message names the image, the pool and the cause | make the image pullable: a public repository, or Amazon ECR or Google Artifact Registry connected as a container registry (`compute-setup`); build for the platform the message names |
-| `artifact_model_not_approved` (409) while registering the image | the image is registered for a Model that is not approved | step 1, item 6 |
-| `idempotency_conflict` (409) | the same pipeline run launched a different request | start a new pipeline run |
-| Exit 40 and the job still `running` | the wait ran out; the job was not cancelled | `evaluation-jobs.cancel`, or let it finish and read it in step 6 |
+| `repository_already_connected` (409) | the organization has this repository connected | `integration-connections.list`; reuse it |
+| `repository_not_verified` (409) | the connection is not verified, for example because it is disabled or revoked | read its `status`; if it is still pending, follow step 5 |
+| `repository_in_use` (409) | `details.evaluationJobs` counts jobs that retain the connection's executions as provenance | in the app, Disconnect leads to Revoke; or call `integration-connections.revoke` with the integration `read` and `revoke` permissions and workspace write access. Revoking stops exchanges and new triggers on every provider and retains the executions and jobs. |
+| `installation_state_invalid` (422) | the GitHub install link expired, belongs to another connection, or was used | `integration-connections.get` for a fresh `installationUrl`; install again |
+| `provider_access_token_invalid` (422) | the provider refused the token or the installing person: `details` `status` | GitHub: a repository administrator installs; GitLab, Bitbucket: a token with the scopes in the provider file |
+| `setup_pull_request_off` | the connection does not let rFabric open pull requests | push the files, or an owner or admin turns `setupPullRequest` on (`integration-connections.update`) |
+| `repository_grant_bounds_required` (422) | Train turned on without `monthlyGpuHours` and `tagPattern` | send both |
+| `repository_grant_exists` (409), `repository_grant_not_removable` (409) | the fleet has that grant already; Check, Publish and Train live as long as the connection | update the existing grant; turn it off instead |
+| `workflow_not_published` (409), `workflow_run_unknown` (422) | the default branch published nothing yet, or no such entry | merge rfabric.yaml first; check the section and name |
+| `workspace_not_connected` (422) | rfabric.yaml's `workspace` or the run's workspace is not one the repository acts in | an owner or admin adds it to `workspaceIds` |
+| `workflow_execution_not_resumable` (409) | `details` `reason`: `proof_missing`, `file_invalid`, `operation_missing`, `trigger_refused`, or `status` not failed | a trusted run of the commit; fix rfabric.yaml and push; push the tag again once the grant admits it |
+| `token_exchange_refused` (CLI exit 5) | auth refused the token exchange or client secret; the CLI prints auth's explanation and code | for `workflow_not_trusted`, use the unchanged CI file from `rfabric init`; for `repository_not_connected`, connect the repository; for `repository_revoked`, the repository was revoked: connect it again; for `audience_mismatch`, use `rfabric` for a connected repository; for `invalid_client`, check the credential or have an administrator rotate the secret |
+| `UNAUTHORIZED` (CLI exit 5) | no CLI session, or the session expired | run `rfabric auth login` |
+| `definition_directory_invalid` (CLI exit 3) | `rfabric ci`, `rfabric ci plan`, `rfabric ci submit` or `rfabric run` found a problem on disk, or the preview for `rfabric run dataset` found a problem | fix the reported file and field before trying again |
+| Log: the job stops with no identity | a pull request from a fork: the provider gives it no token | a maintainer pushes the branch to the repository |
+| `permission_denied` (403) | a permission of Before you start is missing | name it and who holds it |
+| A build step fails with `artifact_model_not_approved` | the workspace does not package models before approval | step 1, item 4 |
+
+Refusals of a tag (`Nothing started.`): `training.md`.
 
 ## Done when
 
-- [ ] `credentials.list-clients` shows each credential `enabled`, with the intended `permissions` and `trusts`, and a `lastUsedAt` after the first pipeline.
-- [ ] `evaluation-jobs.list` with the pipeline's commit returns a job whose `ci` names the repository.
-- [ ] `evaluation-jobs.report` gave a verdict that matches the pipeline's result, and you told the user what it means.
-- [ ] The user confirmed the check is required on the base branch.
-- [ ] The user knows each credential's `expiresAt`.
+- [ ] `integration-connections.get` shows the repository `verified`.
+- [ ] A preview of rfabric.yaml reports no `problems`, and after the merge every entry `unchanged`.
+- [ ] Each definition directory's merge execution shows `outputs.published: true`, and the user saw the published definitions and the commit check.
+- [ ] The user confirmed the check `rFabric` is required on the default branch.
+- [ ] `repository-grants.list` shows the grants the user chose. Enabled Train and Deploy use provider protection for tags.
 
 ## Next
 
-- `simulation-suite`: add scenarios or cells to what the pipeline checks.
-- `evaluation-job`: inspect a failed job's runs and evidence.
-- `artifact-build`: build the artifact a pipeline passes as `candidate`.
-- `deployment-rollout`: roll out the artifact that passed the release gate.
-- `audit-review`: review what service credentials did.
+- `evaluation-definitions`: what an evaluation entry states, the gates and the test runs.
+- `training-run`: the `training` entry, and following a run.
+- `evaluation-job`: read a report a step started.
+- `deployment-rollout`: a deployment requested from a tag.
+- `audit-review`: what the repository's CI did.
 
 ## The rfabric CLI
 
-`rfabric credential create` without `--trust-issuer` and `rfabric credential rotate` print a client secret once. They are for the user's own terminal on every host: run from your shell, their output would bring the secret into the conversation.
-
 | Step | CLI |
 | --- | --- |
-| Create a credential with a trust | `rfabric credential create --name <name> --workspace-id <id> --permission simSuite:launch --permission evaluationJob:launch,cancel --trust-issuer <issuer> --trust-condition <claim>=<pattern>` |
-| Add, list, remove a trust | `rfabric credential trust add <client-id> --issuer <issuer> --condition <claim>=<pattern>`, `rfabric credential trust list <client-id>`, `rfabric credential trust remove <client-id> <trust-id>` |
-| List, rotate, revoke | `rfabric credential list`, `rfabric credential rotate <client-id>`, `rfabric credential revoke <client-id>` |
-| Dry-run a launch | `rfabric sim run <suite> --candidate <artifact-id> --preflight` |
-| Run a suite and wait | `rfabric sim run <suite> --candidate <artifact-id> --wait --junit report.xml --markdown scorecard.md` |
-| Find a commit's jobs | `rfabric evaluation-job ls --ci-commit <sha>`, `rfabric evaluation-job ls --ci-head-commit <sha>` |
-| Gate a later stage | `rfabric eval gate <job-id>` (exit 0 only for a passing report that is not a test run) |
-| Cancel | `rfabric evaluation-job cancel <job-id>` |
-| Exit code table | `rfabric help exit-codes` |
-| Sign-in attempts | `rfabric security audit` |
+| Write the files | `rfabric init [dir]`; `--from-workspace [--evaluation <protocol slug>]`, `--train`, `--enrichment`, `--ci github\|gitlab\|bitbucket` |
+| Check | `rfabric check [--expand] [--path <folder>]`; exit 0 valid, 3 problems |
+| Run an entry | `rfabric run <section> <name> [--again] [--wait] [--output json]`; section `evaluation`, `training`, `dataset`, `deployment`, `enrichment` |
+| The CI step | `rfabric ci` (plan, build, submit) |
+| Connect, install, setup pull request | `rfabric integration-connection connect-repository --data @repository.json`, `rfabric integration-connection install <id>` (user's own terminal: it takes a token), `rfabric integration-connection setup-pull-request <id> --data @setup.json` |
+| Grants | `rfabric repository-grant ls`, `rfabric repository-grant create --data ...`, `rfabric repository-grant refresh-protection <id>` |
+| Executions | `rfabric workflow-execution ls`, `rfabric workflow-execution get <id>`, `rfabric workflow-execution resume <id>`, `rfabric workflow-execution cancel <id>` |
+| A service credential for a job of the user's own | `rfabric credential create --name <name> --workspace-id <id> --permission <resource>:<actions> --trust-issuer <issuer> --trust-condition <claim>=<pattern>` |

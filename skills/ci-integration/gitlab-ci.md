@@ -1,154 +1,100 @@
 # CI integration: GitLab CI
 
-The repository side of `ci-integration` for GitLab CI. The step numbers are those of the main file.
+The project side of `ci-integration` on GitLab: the CI file, how builds are proven, the access token rFabric acts through, the protection the Train and Deploy grants need, and the required check. The step numbers are those of the main file.
 
-## Trust values
+| Step | On GitLab | Who |
+| --- | --- | --- |
+| 2 | the include in `.gitlab-ci.yml`, or rFabric's template as the project's CI/CD configuration file | a Maintainer |
+| 5 | a project access token, given to rFabric | a Maintainer |
+| 6 | the first merge request: the jobs `rfabric-plan`, `rfabric-build`, `rfabric-submit`, then the commit status `rFabric` and one note | the user watches, the agent follows the execution |
+| 7 | "Pipelines must succeed" | a Maintainer |
+| Grants | a protected tag (or a protected environment `rfabric-training`, `rfabric-deployment`) | a Maintainer |
 
-| Field | Value |
-| --- | --- |
-| `issuer` | `https://gitlab.com`; self-managed: the GitLab URL, exactly as its tokens carry it in `iss` |
-| Repository identifier claim | `project_id` (the numeric id, as a string) |
-| Base branch condition | `ref_path`: `refs/heads/<base branch>` |
-| Merge request condition | `pipeline_source`: `merge_request_event` |
-| Tag condition | `ref_path`: `refs/tags/v*` |
-| Environment conditions | `environment`: `<name>`, `deployment_tier`: `<tier>` |
+## The CI file
 
-A self-managed GitLab must be reachable from the internet over https, because rFabric fetches its signing keys from the issuer URL. If it is not, use a client secret credential.
-
-The identity token must carry the trust's `audience`: the template's `audience` input sets it (default `https://auth.rfabric.io`).
-
-## Your turn 1: find the project id (step 2)
-
-```text
-Your turn - GitLab, project <group>/<project>
-Why: rFabric trusts your project by its numeric id, which stays the same when the project is renamed or moved.
-Who: anyone who can open the project.
-
-1. Open the project's overview page.
-2. Copy the Project ID shown under the project name (or in the actions menu next to it).
-
-Bring back: the number.
-Then I: create the service credentials that trust this project.
-```
-
-## Your turn 2: variables and pipeline file (step 4)
-
-Fill in the client ids and `audience` from step 3 and the suite from step 1 first. With a shell in a clone of the repository, do action 2 yourself after the user approves (the file on a new branch, pushed with the user's `git`): first show where it pushes (`git remote -v`) and let the user confirm. The settings page and the merge request stay with the user. Without a shell, hand the whole block over.
-
-```text
-Your turn - GitLab, project <group>/<project>
-Why: the job signs in with GitLab's own identity token, so the only rFabric values it needs are the client ids, which are not secrets.
-Who: a project member with the Maintainer role (CI/CD variables need it).
-
-1. Settings > CI/CD > Variables > Add variable. For each: Visibility "Visible", "Protect variable" not selected
-   (a protected variable is missing in merge request pipelines of unprotected branches).
-   RFABRIC_CLIENT_ID = <client id of the base-branch credential, or of the single credential>
-   RFABRIC_PULL_REQUEST_CLIENT_ID = <client id of the pull request credential>   (only with two credentials)
-2. Add the content below to .gitlab-ci.yml at the repository root, on a new branch.
-3. Open a merge request from that branch.
-
-Creates: the variables and one pipeline file. From then on every merge request pipeline and every pipeline on the default branch builds the image
-         and launches one evaluation job in workspace <workspace>, which uses its compute quota.
-Undo: delete the variables and the rFabric parts of the file.
-Bring back: the merge request's link.
-Then I: follow the evaluation job the pipeline launches.
-```
+`rfabric init` writes it once, or adds the include to an existing `.gitlab-ci.yml` and shows the diff. It holds no project facts, inputs, client id or secret:
 
 ```yaml
-stages: [build, test]
-
-workflow:
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-build:
-  stage: build
-  image: docker:27
-  services: [docker:27-dind]
-  script:
-    - apk add --no-cache jq
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
-    - docker buildx build --provenance=false --push
-        --metadata-file meta.json -t "$CI_REGISTRY_IMAGE/controller:$CI_COMMIT_SHA" .
-    - echo "IMAGE=$CI_REGISTRY_IMAGE/controller@$(jq -r '."containerimage.digest"' meta.json)" > build.env
-  artifacts:
-    reports:
-      dotenv: build.env
-
 include:
-  - remote: https://raw.githubusercontent.com/rfabric/cli/v0.1/templates/sim-run.yml
-    inputs:
-      suite: <suite slug>
-      image: $IMAGE
-      client-id: $RFABRIC_CLIENT_ID
-      audience: https://auth.rfabric.io
-
-rfabric-sim-run:
-  timeout: 2h10m   # covers wall-deadline (7200 s) plus the 300 s wait margin
+  - remote: https://raw.githubusercontent.com/rfabric/cli/v0.1/templates/rfabric.yml
 ```
 
-Adapt before handing over:
+The three jobs run in merge request pipelines and in push pipelines of the default branch and of tags, on the stage `test` (a project whose `stages:` omits `test` adds it), and take nothing from the project's `default:` or top-level `variables:`. They need GitLab 16.10 or newer, and for `rfabric-build` a runner that allows privileged Docker-in-Docker services (GitLab.com's hosted runners do). Turn on auto-cancel redundant pipelines so a newer merge request pipeline cancels the older one.
 
-| Case | Change |
-| --- | --- |
-| Definition directory | replace `suite: <slug>` with `dir: <directory>` |
-| One launch-only credential | create only `RFABRIC_CLIENT_ID` |
-| Fixed artifact, no image build | delete the `build` job and the `build` stage; replace `image:` with `candidate: <artifact id>` |
-| The image build reads the BuildKit secret `github_token` (a Dockerfile with `--mount=type=secret,id=github_token`, as the starter controller has) | before `docker login` add `printf '%s' "$RFABRIC_PACKAGES_TOKEN" > /tmp/github_token`, and add `--secret id=github_token,src=/tmp/github_token` to the build line: the file stays outside the build context, so no `COPY` can put it in a layer. The user stores the GitHub token their local build passes as that secret (it reads the private rFabric Python packages) as a CI/CD variable RFABRIC_PACKAGES_TOKEN, Visibility "Masked". It is used by the image build only and never reaches rFabric |
-| Client secret credential | add the input `client-secret: $RFABRIC_CLIENT_SECRET` and store the secret as a masked CI/CD variable; never write the secret into the file |
-| Longer suites | set the input `wall-deadline` and raise `timeout:` to cover it plus 300 seconds |
-| Pin an exact wrapper release | `/v<full version>/` in the `remote:` URL instead of the floating `v0.1` |
+## Decide how builds are proven
 
-Two rules that are easy to get wrong:
+| Option | Choose when | Consequence |
+| --- | --- | --- |
+| rFabric's template as the project's CI/CD configuration file (Settings > CI/CD > General pipelines > CI/CD configuration file: `templates/rfabric.yml@rfabric/cli`) | the project's pipeline is only rFabric | GitLab names that file in the identity token, so rFabric proves the builds. The project's own `.gitlab-ci.yml` no longer runs |
+| The include above, with the rFabric builder on (`rfabricBuilder` true) | the project keeps other jobs | rFabric builds the changed folders and pushes to Amazon ECR or Google Artifact Registry through the workspace's container registry connection |
+| The include, builder off | trying it out | every result is unproven: the check stays "pending, trusted run required" |
 
-- Do not pass the input `pull-request-client-id: $RFABRIC_PULL_REQUEST_CLIENT_ID`. The project variable of that name reaches the job by itself; as an input, GitLab passes the literal text when the variable is unset.
-- The job's `timeout:` also bounds its identity token. With no timeout the token lives 5 minutes and a longer wait ends with exit code 1 while the evaluation job runs on.
+## Your turn: give rFabric an access token (step 5)
 
-The image must be pullable by the suite's pool. On rFabric's pools and connected pools the Container Registry of a private GitLab project is not: push to Amazon ECR or Google Artifact Registry connected as a container registry (`compute-setup`, Container registry access), or to a publicly readable repository.
+The token is a secret: it never enters this conversation. The user creates it in GitLab and enters it in rFabric themselves.
 
-## What the user sees
+```text
+Your turn - GitLab, project <group>/<project>, then rFabric
+Why: rFabric acts on the project through this token: it writes the status rFabric and one note on merge
+     requests, reads which tags are protected, confirms what a pipeline states, and opens the setup merge
+     request when allowed. Your pipeline holds no token.
+Who: a Maintainer of <group>/<project>.
 
-- The template adds the job `rfabric-sim-run` on the stage `test` (input `stage`); it runs in the wrapper's own image, so nothing is installed.
-- Failed cases in the merge request's test summary and the pipeline's Tests tab.
-- The scorecard and the outputs as job artifacts under `rfabric-sim-run/`, kept on failure.
-- Dotenv variables for later jobs: `RFABRIC_JOB_ID`, `RFABRIC_REPORT_ID`, `RFABRIC_CONCLUSION`, `RFABRIC_OPERATIONAL_CLASSIFICATION`, `RFABRIC_JOB_URL`, `RFABRIC_ARTIFACT_ID`.
-- A merge request note per suite or definition directory, only when a CI/CD variable `RFABRIC_GITLAB_TOKEN` holds a GitLab token with the `api` scope. The user creates that token in GitLab and stores it as a masked variable; it is optional.
+1. In GitLab: Settings > Access tokens > Add new token. Role: Maintainer. Scope: api. Pick an expiry date.
+   Create it and copy the token.
+2. Give it to rFabric, either:
+   - in the rFabric app: Integrations > CI/CD > GitLab > <group>/<project> > Access token; or
+   - in your own terminal: rfabric integration-connection install <connection id> --data -
+     and paste {"accessToken": "<token>"} on standard input.
 
-## Your turn 3: require the check (step 7)
+Creates: a project access token (shown under Settings > Access tokens) and a webhook rFabric registers with it.
+Undo: revoke the token in GitLab.
+Bring back: nothing, tell me when rFabric accepted it.
+Then I: confirm the connection is verified.
+```
+
+rFabric keeps the token in its vault and never returns it. When it expires, rFabric can no longer write the status: give it a new one the same way.
+
+## Registry
+
+With the include, the connection's `registry` `repository` is a GitLab Container Registry prefix such as `registry.gitlab.com/<group>/<project>`; `rfabric-build` pushes with the job's own registry credentials. rFabric's pools pull public images only; a private one runs on a self-hosted pool signed in to the registry (`compute-setup`).
+
+## The first merge request (step 6)
+
+The pipeline shows `rfabric-plan`, `rfabric-build` (one image per changed folder; a Dockerfile error stops here) and `rfabric-submit`, then ends. rFabric then writes the commit status `rFabric` and one note on the merge request, edited as the work runs (main file, Reading the check).
+
+## Your turn: require the check (step 7)
 
 ```text
 Your turn - GitLab, project <group>/<project>
-Why: until pipelines must succeed, a failing suite does not block a merge.
-Who: a project member with the Maintainer role.
+Why: until pipelines must succeed, a merge request that does not pass can still be merged.
+Who: a Maintainer.
 
 1. Settings > Merge requests.
 2. Under "Merge checks", select "Pipelines must succeed".
 3. Save changes.
 
+Undo: clear the same option.
 Bring back: nothing, tell me when it is saved.
-Then I: confirm with you on the next merge request that a failing pipeline blocks the merge.
+Then I: confirm on the next merge request that the check blocks the merge until it passes.
 ```
 
-## Scheduled runs
+## Your turn: protect what a tag starts (Train and Deploy grants)
 
-Create a pipeline schedule under Build > Pipeline schedules. The token's `ref_path` is the schedule's target branch, which the trust's condition must admit. To run the rFabric job only for the schedule, limit it:
+rFabric admits a tag when GitLab proves it is protected or the job runs in a protected environment (`rfabric-training` or `rfabric-deployment`). For tag-based protection, restrict creation for the Train grant's `tagPattern` or every deployment tag pattern published for the Deploy grant's fleet. Rules that allow Developers to create matching tags do not count.
 
-```yaml
-rfabric-sim-run:
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
+```text
+Your turn - GitLab, project <group>/<project>
+Why: a tag starts training (or requests a deployment) only when GitLab protects it; otherwise anyone who can
+     push a tag could spend the GPU budget or move robots.
+Who: a Maintainer.
+
+1. Settings > Repository > Protected tags > Add new.
+2. Tag: the Train grant's pattern (for example train/*) or each published deployment pattern for the fleet. Allowed to create: Maintainers. Protect.
+
+Undo: unprotect the tag (the grant then reads not protected and admits no tag).
+Bring back: nothing, tell me when it is saved.
+Then I: read the protection again in rFabric.
 ```
 
-## Release gate
-
-Run the template for tags (a `workflow` rule on `$CI_COMMIT_TAG`) with the inputs `suite: <slug>@<version>` and `baseline: <artifact id in production>`, and a `client-id` whose credential has a trust with `ref_path`: `refs/tags/v*`.
-
-## Behaviour to tell the user
-
-| Situation | What happens |
-| --- | --- |
-| Merge request from a fork | a pipeline running in the fork project fails with a notice: it cannot reach rFabric. A maintainer pushes the commit to a branch of the project |
-| Job cancelled | the template's `after_script` cancels the evaluation job |
-| Job retried in the same pipeline | returns the evaluation job already launched; a new pipeline launches a new one |
-| Merged results pipeline | the job's `ci` records the merge result as `commit` and the source branch head as `headCommit` |
+Then `repository-grants.refresh-protection` for the grant: `protection` `protected`.
