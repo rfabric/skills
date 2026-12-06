@@ -14,7 +14,7 @@ The user ends up with rules that rFabric enforces (where data lives, how long it
 - **LegalHold** (`hld_...`): while `active`, protects the data in its scope from retention and erasure.
 - **ErasureCase** (`erc_...`): one erasure request: opened, enumerated, executed, closed with a signed certificate.
 - **CrossRegionOperation** (`cro_...`): one recorded and approved movement of data between two Regions.
-- **EgressAllowlist** (`eal_...`): the domains the Organization's webhooks may deliver to.
+- **EgressAllowlist** (`eal_...`): the domains the Organization's webhooks and chat messages may go to.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -218,7 +218,7 @@ A transfer is a record with an approval trail. It moves no data itself.
 
 ### 7. Control and audit egress
 
-- **Allowlist**: `egress-allowlists.list` for the Organization. With an `active` allowlist that has domains, a webhook subscription can only be created or pointed at a URL whose host is a listed domain or a subdomain of one. Without one, any URL is accepted.
+- **Allowlist**: `egress-allowlists.list` for the Organization. With an `active` allowlist that has domains, a webhook subscription can only be created or pointed at a URL whose host is a listed domain or a subdomain of one, and alerts reach a Slack channel only while slack.com is listed (otherwise each post is skipped as `egress_denied`, `alerting`). Without one, any URL is accepted.
 - Keep one allowlist per Organization: change it with `egress-allowlists.update` (`domains`, `status` `active` or `disabled`); create one with `egress-allowlists.create` only when none exists.
 - Before the change: existing subscriptions are not rechecked. List them with `webhook-subscriptions.list`, compare their hosts with the new domains, and tell the user which ones fall outside.
 - **Audit**: `egress-audit.list` (`organizationId`, optional `workspaceId`, `from`, `to`, `eventType`) returns the newest 500 deliveries: `eventType`, `endpointUrl`, `payloadProfile`, `status`, `deliveredAt`, `deliveryRegion`. Narrow the window to see older ones. Report by endpoint: what left, to where, from which region.

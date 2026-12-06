@@ -35,9 +35,9 @@ Ask your agent in your own words; it picks the skill. The stages follow the loop
 | Simulate | [`sim-asset-build`](skills/sim-asset-build/SKILL.md) | Build simulation assets for a robot from a prompt: plan, review, build, qualify or rebuild, publish; add the robot model a build needs |
 | Simulate | [`simulator-setup`](skills/simulator-setup/SKILL.md) | Make a simulator runnable: adapter profile, simulator image, sim assets |
 | Simulate | [`simulation-suite`](skills/simulation-suite/SKILL.md) | Define scenarios and a suite, run a candidate against a baseline in simulation |
-| Train | [`training-run`](skills/training-run/SKILL.md) | Train a policy on rFabric compute from a launch template, kept in rFabric or as files in your repository; follow, retry, pick a checkpoint |
-| Train | [`experiment`](skills/experiment/SKILL.md) | Group runs around a hypothesis, launch follow-ups, compare, conclude |
-| Train | [`external-training-run`](skills/external-training-run/SKILL.md) | Record a run trained elsewhere: status, metrics, logs, checkpoint upload |
+| Train | [`training-run`](skills/training-run/SKILL.md) | Train a policy on rFabric compute from a launch template, kept in rFabric or as files in your repository; follow its metrics, machine load and media, retry or continue it, take its checkpoint and outputs |
+| Train | [`experiment`](skills/experiment/SKILL.md) | Group runs around a hypothesis, launch follow-ups, run parameter sweeps, compare, conclude |
+| Train | [`external-training-run`](skills/external-training-run/SKILL.md) | Record a run trained elsewhere: status, metrics, logs, media, run outputs, checkpoint upload |
 | Package | [`model-release`](skills/model-release/SKILL.md) | Promote a checkpoint to a model and take it through approval |
 | Package | [`artifact-build`](skills/artifact-build/SKILL.md) | Package a model with its inference image as a deployable artifact |
 | Evaluate | [`evaluation-definitions`](skills/evaluation-definitions/SKILL.md) | Metrics, criteria, scenarios and protocols: author, test, publish |
@@ -46,12 +46,13 @@ Ask your agent in your own words; it picks the skill. The stages follow the loop
 | Deploy | [`deployment-rollout`](skills/deployment-rollout/SKILL.md) | Roll an artifact out to robots in stages; pause, advance, roll back |
 | Deploy | [`remote-inference`](skills/remote-inference/SKILL.md) | Run an artifact on a robot from rFabric compute: the robot's embodiment, inference sources, takeover by an operator, end |
 | Operate | [`fleet-monitoring`](skills/fleet-monitoring/SKILL.md) | Fleet health, telemetry, and the evidence around a failure in the field |
-| Operate | [`alerting`](skills/alerting/SKILL.md) | Read, acknowledge, annotate and resolve open alerts |
+| Operate | [`alerting`](skills/alerting/SKILL.md) | Read, acknowledge, annotate and resolve open alerts; alerts on training metrics; alerts by email and in a Slack channel |
 | Operate | [`robot-maintenance`](skills/robot-maintenance/SKILL.md) | Maintenance records, maintenance mode and exit checks, downtime |
 | Operate | [`intervention-session`](skills/intervention-session/SKILL.md) | Take remote control of a robot or supervise one; operator team setup |
 | Operate | [`robot-conversation`](skills/robot-conversation/SKILL.md) | A robot that talks with people as its persona: persona, microphone and speaker, wake phrase or button, start, listen, type, end |
 | Automate | [`policy-automation`](skills/policy-automation/SKILL.md) | A gate that refuses model and artifact promotions until approval or a passing evaluation exists, simulated before it is enabled |
 | Automate | [`improvement-program`](skills/improvement-program/SKILL.md) | An improvement program for autonomous one-change experiments on one task's model, with its repository and CI |
+| Automate | [`webhook-subscription`](skills/webhook-subscription/SKILL.md) | rFabric events signed and delivered to your own endpoint; tested, watched, replayed after an outage |
 | Govern | [`audit-review`](skills/audit-review/SKILL.md) | Who did what, with evidence; the organization's security state |
 | Govern | [`data-governance`](skills/data-governance/SKILL.md) | Residency, retention, legal holds, erasure |
 | Govern | [`billing-usage`](skills/billing-usage/SKILL.md) | Spend, usage, forecast, quotas, invoices, credits, plan |

@@ -27,7 +27,10 @@ A trainer that uses the library imports it as `import rfabric_trainer as trainer
 | save a checkpoint when asked | create `CheckpointRequests()` before the first progress report; when `take()` is true, write the files to `checkpoint_dir()`, then `checkpoint_done(step, ...)` |
 | continue after an interruption | load from `resume_dir()` when it is not `None` |
 | start from a model (fine-tune) | load weights from `base_model_dir()` when `resume_dir()` is `None` |
-| leave its result | write the final model to `output_dir()`, and one last checkpoint with `checkpoint_done` before exit so the run ends with a promotable Checkpoint |
+| leave its result | write the final model to `output_dir()`, and one last checkpoint with `checkpoint_done` before exit so the run ends with a promotable Checkpoint; every file left in `output_dir()` becomes a run output, typed with `declare_output(path, type_label)` (for example `declare_output("policy.onnx", "onnx")`) |
+| show rollouts and plots (optional) | `log_media(series, step, path)` for a PNG, JPEG, WebP, MP4, WAV, MP3 or OGG file; a histogram, point cloud or plot JSON document needs `media_type=` (`HISTOGRAM_MEDIA_TYPE`, `POINT_CLOUD_MEDIA_TYPE`, `PLOT_MEDIA_TYPE`) |
+| tell the team about a problem (optional) | `alert(title, text, severity)`, severity `info`, `warning`, `error` or `critical`; at most 10 per run in any 60 minutes are sent |
+| read run outputs of other runs (optional) | `input_run_outputs()`: each with `name`, `type_label`, `sha256` and `path`, for the ids the launch names in `inputTrainingRunOutputIds` |
 
 A trainer that misses one of these still builds; the gap shows in the run (no metrics, no checkpoint, a restart from step 0). Tell the user which rows their trainer lacks and let them decide.
 
@@ -35,7 +38,7 @@ A trainer without the library does the same through the trainer protocol (enviro
 
 ## The trainer library
 
-`rfabric-trainer` lives in its own private repository `rfabric/rfabric-trainer` and is pinned by git tag: `rfabric-trainer @ git+https://github.com/rfabric/rfabric-trainer.git@v0.1.0`. No image and no package index carries it. The image build installs it with a GitHub token that reads that repository, passed as the BuildKit secret `github_token`: the token reaches one build step and stays out of the image.
+`rfabric-trainer` lives in its own private repository `rfabric/rfabric-trainer` and is pinned by git tag: `rfabric-trainer @ git+https://github.com/rfabric/rfabric-trainer.git@v0.1.1`. No image and no package index carries it. The image build installs it with a GitHub token that reads that repository, passed as the BuildKit secret `github_token`: the token reaches one build step and stays out of the image. `log_media`, `declare_output`, `alert` and `input_run_outputs` need `v0.1.1` or later.
 
 The token is the user's secret. It stays in their terminal or their CI secret store and never enters the conversation. With a shell, check that the variable the build reads is set without printing it (`test -n "$GITHUB_TOKEN"`); when it is not, the build stays with the user.
 
@@ -72,7 +75,7 @@ Who: someone with Docker (buildx), push rights on the registry, and a GitHub tok
        apt-get update && apt-get install -y --no-install-recommends git \
        && export GIT_CONFIG_GLOBAL=/run/gitconfig/config \
        && git config --global url."https://x-access-token:$(cat /run/secrets/github_token)@github.com/rfabric/".insteadOf "https://github.com/rfabric/" \
-       && uv pip install --system --no-cache 'rfabric-trainer @ git+https://github.com/rfabric/rfabric-trainer.git@v0.1.0' \
+       && uv pip install --system --no-cache 'rfabric-trainer @ git+https://github.com/rfabric/rfabric-trainer.git@v0.1.1' \
        && apt-get purge -y --auto-remove git && rm -rf /var/lib/apt/lists/*
    COPY train.py /opt/trainer/train.py
    RUN useradd --uid 10001 --user-group --create-home trainer
