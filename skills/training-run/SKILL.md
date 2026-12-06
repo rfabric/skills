@@ -1,12 +1,12 @@
 ---
 name: training-run
 description: >-
-  A policy trained on rFabric compute - a TrainingRun with metrics and checkpoints, launched from a LaunchTemplate that pins your trainer image. Use when asked to train, fine-tune or launch training (imitation learning on a dataset version, reinforcement learning in simulation), build a trainer image, create a launch template or a training entry of rfabric.yaml, preview a launch's cost, follow a run, download a checkpoint, or cancel, retry, resume or diagnose a run. Not for runs trained elsewhere (`external-training-run`), comparing runs (`experiment`) or training from a protected tag (`ci-integration`).
+  A policy trained on rFabric compute - a TrainingRun with metrics, system metrics, media, outputs and checkpoints, launched from a LaunchTemplate that pins your trainer image. Use when asked to train, fine-tune or launch training (imitation learning on a dataset version, reinforcement learning in simulation), build a trainer image, create a launch template or a training entry of rfabric.yaml, preview a launch's cost, follow a run, download a checkpoint or a run output, continue a finished run from a checkpoint, or cancel, retry, resume or diagnose a run. Not for runs trained elsewhere (`external-training-run`), comparing runs or sweeps (`experiment`) or training from a protected tag (`ci-integration`).
 ---
 
 # Train a policy on rFabric compute
 
-The user ends up with a completed TrainingRun (`run_...`): one training job with its metrics, logs and Checkpoints (`ckpt_...`, saved weights that can become a Model). rFabric runs the user's own trainer image on a ComputePool (`cpol_...`, machines of one size). A LaunchTemplate (`ltpl_...`, the app calls it Configuration, named by a `slug` unique in its workspace) is the reusable recipe: image, command, parameters, compute size and limits. Every run belongs to an Experiment (`exp_...`, runs pursuing one hypothesis) and, for imitation learning, reads one or more DatasetVersions (`dsv_...`, frozen data).
+The user ends up with a completed TrainingRun (`run_...`): one training job with its metrics, logs, Checkpoints (`ckpt_...`, saved weights that can become a Model) and run outputs (`tro_...`, the files the trainer left as its result). rFabric runs the user's own trainer image on a ComputePool (`cpol_...`, machines of one size). A LaunchTemplate (`ltpl_...`, the app calls it Configuration, named by a `slug` unique in its workspace) is the reusable recipe: image, command, parameters, compute size and limits. Every run belongs to an Experiment (`exp_...`, runs pursuing one hypothesis) and, for imitation learning, reads one or more DatasetVersions (`dsv_...`, frozen data).
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -19,8 +19,8 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 3 | Create the LaunchTemplate | agent | `launch-templates.list`, `launch-templates.create` | none |
 | 4 | Preview the launch | agent | `training-orchestration.launch-templates-launch-preview`, `workspaces.compute-quota-usage` | none |
 | 5 | Launch | agent | `experiments.list`, `training-orchestration.launch-templates-launch` | none |
-| 6 | Follow the run | agent | `training-runs.get`, `training-runs.chart-metrics`, `compute-attempts.list`, `compute-attempts.logs` | until `completed`, `failed` or `cancelled`; at most the runtime cap (24 hours unless the template sets one) |
-| 7 | Take the checkpoint | agent | `checkpoints.list`, `checkpoints.download-url` | none |
+| 6 | Follow the run | agent | `training-runs.get`, `training-runs.chart-metrics`, `compute-attempts.list`, `compute-attempts.logs`, `compute-attempts.system-metrics` | until `completed`, `failed` or `cancelled`; at most the runtime cap (24 hours unless the template sets one) |
+| 7 | Take the checkpoint and the outputs | agent | `checkpoints.list`, `checkpoints.download-url`, `training-runs.list-outputs`, `training-runs.outputs-download-url` | none |
 
 Steps 1 to 3 happen once per trainer. A user who already has a LaunchTemplate starts at step 4. A trainer kept in a repository is a `training` entry of its rfabric.yaml instead of steps 2 and 3: read `rfabric-yaml.md` in this skill's directory.
 
@@ -113,7 +113,7 @@ Done when: you hold `<registry>/<repository>@sha256:<64 hex>`. Nothing has pulle
 - Name the step count `steps` when the trainer has one: estimates are computed from it (step 4).
 - `defaultComputeConfig` is per node. Left out: `vcpu` 4, `memoryMiB` 16384, `gpuCount` 0, `diskGiB` 50, `nodes` 1, `checkpointEveryS` 600. `nodes` above 1 runs one trainer container per node with the rendezvous variables of PyTorch distributed training; every node pulls the trainer image itself, and the nodes share the worker's network.
 - `guardrails`: `allowedOverrideKeys` is one list for parameters and compute settings alike (add `image` to let a launch run another trainer image, as a pipeline does); `maxRuntimeS` caps a run (24 hours without it); `maxGpuHours` is the GPU-hour budget of one run; `maxGpuCount` caps `gpuCount`; `maxInfraRetries` (3 without it) is how often a lost machine is replaced.
-- `requiredTags`: tags every launch must carry. `architecture`: the model architecture this code trains and can continue; Models promoted from the runs inherit it.
+- `requiredTags`: tags every launch must carry. `architecture`: the model architecture this code trains and can continue; Models promoted from the runs inherit it. `metricDirections` (optional): per metric series `higher_is_better` or `lower_is_better`, for series whose name misleads (by default a series ending in `loss` is lower-is-better, every other higher-is-better); an Experiment's own entry wins (`experiment`).
 - Reinforcement learning: `"datasetFormat": null`, and `simAssetVersionIds` for what every launch stages unless it names its own list.
 - Leave out `computePoolId` and `computeTargetId` to place runs on the workspace's default compute target.
 - Change it later with `launch-templates.update`; launched runs keep the config they started with. A template with a non-null `ci` is managed from a repository: `launch-templates.update` and `launch-templates.delete` refuse it with `definition_repository_managed` (409), and the change goes into its file. `launch-templates.delete` refuses a template an improvement program uses with `launch_template_in_use` (409, `details.improvementProgramIds`).
@@ -151,6 +151,8 @@ Find the Experiment with `experiments.list` (query `workspaceId`), or create one
 | `computeOverrides` | compute settings, for example `{"gpuCount": 1}`; `image` runs another trainer image (`<repository>@sha256:<64 hex>`, the template must allow the `image` override) | the same |
 | `codeVersion` | with an `image` override only: the commit that image was built from; left out, the run records none. Without an `image` override the run records the template's `codeVersion` | the same |
 | `baseModelId` | a Model (`mdl_...`) to fine-tune from | the same |
+| `resumeFromCheckpointId` | continue from a Checkpoint of an ended run (Continue from a checkpoint, below) | the same |
+| `inputTrainingRunOutputIds` | run outputs (`tro_...`) of other runs the trainer reads, at most 32, each `stored` (`training-runs.list-outputs`) | the same |
 | `tags` | must include every `requiredTags` entry | the same |
 | `name` | optional; left out, the run gets the name the preview suggests | the same |
 
@@ -171,28 +173,35 @@ Poll `training-runs.get` every 30 seconds.
 | `failed` | see "Read a failure" |
 | `cancelled` | stopped on request |
 
-- Metrics: `training-runs.chart-metrics` with query `tier` `overview` (500 points per series) and optionally `series`. Say whether the main metric moves in the right direction, with numbers.
+- Metrics: `training-runs.chart-metrics` with query `tier` `overview` (500 points per series) and optionally `series`. `metricSummaries` on the run holds per series `last`, `min`, `max`, `mean` and the `direction` it is judged by. Say whether the main metric moves in that direction, with numbers.
 - Trainer output: the run's attempts are `compute-attempts.list` with query `computeTaskId`; the highest `attemptNumber` is the current one; `compute-attempts.logs` (query `tail`, up to 5000) returns its last lines. More than one attempt means a machine was lost and the trainer resumed from its latest checkpoint: no action.
-- `gpuHours` on the run is what it has consumed so far; `staleFlag` true means it has been silent longer than the workspace's stale interval (15 minutes by default). A multi-node run reports metrics from its first node only.
+- Machine load: `compute-attempts.system-metrics` on the attempt returns per node (`nodeIndex`) the CPU, memory, disk, network and per-GPU (`gpuIndex`) series sampled every 15 seconds; `nodes` is empty before the first sample. Use it for "is the GPU busy" and out-of-memory questions.
+- Media the trainer logs (images, video, audio, histograms, point clouds, plots): `training-runs.list-media` by `series`, and by step with `stepFrom` and `stepTo` (inclusive; one step is `stepFrom` = `stepTo` = that step); a `stored` item downloads through `training-runs.media-download-url`. The run page in the app shows them in a gallery with a step slider.
+- `gpuHours` on the run is what it has consumed so far; `staleFlag` true means it has been silent longer than the workspace's stale interval (15 minutes by default). A multi-node run reports metrics from its first node only. `ingestionLimits` shows the run's limits on metric points per minute, metric series and report value size, with what it used.
+- To be told when a metric breaks a threshold, or when the trainer raises an alert itself: `alerting`, Alerts on training runs.
 - Stop following after 15 minutes, or once the run is `running` with a first metric: report the status, the step, the estimate and that "check run `<id>`" picks it up.
 
-### 7. Take the checkpoint
+### 7. Take the checkpoint and the outputs
 
-`checkpoints.list` with query `trainingRunId` (`sort` `step:desc`). `bestCheckpoint` on the run is the Checkpoint with the lowest `val_loss`, or the lowest `loss` when none reports `val_loss`.
+`checkpoints.list` with query `trainingRunId` (`sort` `step:desc`). `bestCheckpoint` on the run (`id`, `step`, `rule`, `value`) is the Checkpoint with the best `val_loss` by its direction (`rule` `best_val_loss`), else the best `loss` (`best_loss`), else the last one (`final`, `value` null); a tie keeps the earlier step.
 
 To get the files: `checkpoints.download-url` returns `files[]` (`relativePath`, `sizeBytes`, `sha256`, `url`) valid until `expiresAt`. A Checkpoint stored by an rFabric run is one tar archive. Tell the user the size, download, and compare the SHA-256.
+
+Run outputs are the files the trainer wrote to its output directory, listed when the run ends: `training-runs.list-outputs` gives each `name`, `typeLabel` (declared by the trainer, null when not), `sizeBytes`, `contentHash` and `status`; a `stored` one downloads through `training-runs.outputs-download-url`, and its SHA-256 must equal `contentHash`. A workspace may expire outputs after `training.runOutputRetentionDays`: an `expired` output keeps its record, not its bytes. Another run reads an output through `inputTrainingRunOutputIds` at launch.
 
 ## Cancel
 
 `training-runs.cancel` with body `{"reason": "..."}`. Say first that it cannot be undone and that the compute used so far stays consumed. The run is `cancelled` at once; a waiting run never starts, a running trainer is told to stop and saves a last checkpoint when it can. A cancelled run can be retried.
 
-## Retry or resume
+## Retry, resume or continue
 
 `training-runs.retry` works on a `failed` or `cancelled` run and creates another `queued` run with the same image, config, data, assets and template, linked through `retryOfTrainingRunId`. It is a launch: quota and budget are checked again, and it spends compute again. Say so before the call.
 
 - Resume: body `{"resumeFromCheckpointId": "ckpt_..."}`, a Checkpoint of the run or of a run it was retried from. Without it the retry starts at step 0.
 - `training-runs.retry-chain` returns `ancestors` (oldest first) and `descendants`: use it to find the original run and the latest attempt.
 - Retry repeats the same inputs. Use it after a cause outside the trainer was fixed (quota, data access, a cancel by mistake), or with a resume after the runtime cap. A trainer bug needs a rebuilt image (step 2), the template updated, and a launch. To change one parameter and compare: `experiment`.
+
+**Continue from a checkpoint**: to train a `completed`, `failed` or `cancelled` run further, or branch it with another setting, launch its template (step 5) with `resumeFromCheckpointId` a Checkpoint of that run with stored bytes, and the overrides the user wants (guardrails apply as to any launch). The new run starts from that checkpoint and records `resumeFromCheckpointId`; it is no retry. Preview it first: the preview reports the same refusals.
 
 ## Read a failure
 
@@ -206,7 +215,7 @@ To get the files: `checkpoints.download-url` returns `files[]` (`relativePath`, 
 | `product_failure`, code `final_checkpoint_rejected` | the trainer exited cleanly but its last checkpoint was refused | read the log for the refusal; fix what the trainer writes |
 | `product_failure`, code `dataset_files_unavailable` | the files of a DatasetVersion could not be listed | check the dataset's storage: `storage-connection` |
 | `timeout` | the run hit `maxRuntimeS`; not retried | retry with `resumeFromCheckpointId`, or raise the cap in the template and launch |
-| `infra_error`, `preempted` | machines kept failing until the retry budget ran out | retry with `resumeFromCheckpointId`; repeated: `compute-setup` |
+| `infra_error`, `preempted` | machines kept failing until the retry budget ran out. Code `input_unavailable`: an input (data, sim assets, a run output of `inputTrainingRunOutputIds`) could not be fetched; `input_digest_mismatch`: its bytes did not match their SHA-256 | retry with `resumeFromCheckpointId`; repeated: `compute-setup`; for a run output, check it is still `stored` |
 | `invalid` | an input the worker could not use, or failures on several machines in a row. Code `container_registry_not_connected`, `image_access_denied` or `image_not_found`: before every run, also when the image is already on the machine, rFabric checks that the container registry can still read the exact image, and a container registry revoked or narrowed since the launch stops the run. Code `command_not_executable`: the trainer image cannot start the template's `command`. Code `image_user_not_found`: the trainer image's `USER` names a user or group the image does not define | read `error` and the task's `findings`; restore the container registry (`compute-setup`, Container registry access) or fix the command or the image, then retry |
 
 ## Problems
@@ -231,7 +240,11 @@ To get the files: `checkpoints.download-url` returns `files[]` (`relativePath`, 
 | `target_not_verified` (422) | the target is not `verified` | `compute-setup` |
 | `budget_exceeded` (422) | the estimate, or the whole cap when there is none, is above the template's `maxGpuHours` | lower `steps`, set a tighter `maxRuntimeS`, or raise `maxGpuHours` |
 | `quota_exceeded` (422) | month so far plus this run is above the workspace's monthly quota (`details`) | reduce the run, wait for the next month, or ask an organization admin to raise the quota |
-| `checkpoint_not_resumable` (422) | the Checkpoint has no stored location and SHA-256 | pick a Checkpoint stored by an rFabric run |
+| `checkpoint_not_resumable` (422) | the Checkpoint has no stored location and SHA-256 (`details.hasLocation`, `details.hasSha256`) | pick a Checkpoint stored by an rFabric run |
+| the attempt log names `training_run_series_limit_exceeded` or `training_run_value_too_large` | a metrics report went over the run's `ingestionLimits` (distinct series, or the size of one value) and was refused whole; a report over the points per minute is sent again later by itself | report fewer series or smaller values; the limits are workspace settings an admin owns |
+| `CONFLICT` (409) or `NOT_FOUND` (404) on a launch with `resumeFromCheckpointId` | the Checkpoint's run has not ended yet, or the Checkpoint is not in this workspace | wait for the run to end (or cancel it); pick a Checkpoint of the workspace |
+| `run_output_unavailable` (422) | an id in `inputTrainingRunOutputIds` is not `stored`: `status` in `details` is `uploading`, `failed`, `expired` or `not_found` (unknown, or another workspace) | drop it, or pick a `stored` output |
+| `run_output_expired` (409) on a download | retention deleted the output's bytes | nothing to download; the run must produce it again |
 | `checkpoint_not_downloadable` (409) | rFabric holds no bytes for this Checkpoint | pick a Checkpoint with `storageState` `verified`, or one stored by an rFabric run |
 | `CONFLICT` (409) on cancel or retry | the run is already finished (cancel), or is not `failed` or `cancelled` (retry) | read the run's `status` |
 | `queued` for 15 minutes | no machine has taken the run | report it; check the pool and its target in `compute-setup` |
@@ -260,9 +273,11 @@ To get the files: `checkpoints.download-url` returns `files[]` (`relativePath`, 
 | Preview | `rfabric training run <template slug or id> --preview --experiment <experiment-id> [--dataset-version <id>]` |
 | Launch | `rfabric training run <template slug or id> --experiment <experiment-id> [--dataset-version <id>] [--config-overrides 'steps: 5000'] [--compute-overrides 'gpuCount: 1'] [--image <repository>@sha256:<digest> --code-version <commit>] [--base-model <id>] [--tag <tag>] [--idempotency-key <key>] [--wait]`; each override flag takes a JSON or YAML object, inline, `@file` or `-` for stdin; it prints the run and `App: <the run's page>`, and `--idempotency-key` keys only the launch |
 | A training entry of rfabric.yaml | `rfabric init --train ...`, `rfabric check`, `rfabric run training <name> [--again]` (`rfabric-yaml.md`) |
-| Follow | `rfabric training-run wait <run-id>`, `rfabric training-run get <run-id>`; a wait exits 0 completed, 40 cancelled, 50 failed, 60 when `--wait-timeout` ran out (the run goes on) |
+| Follow | `rfabric training-run wait <run-id>`, `rfabric training-run get <run-id>` (also prints `metricSummaries` and `ingestionLimits`); a wait exits 0 completed, 40 cancelled, 50 failed, 60 when `--wait-timeout` ran out (the run goes on) |
 | Metrics | `rfabric training-run chart-metrics <run-id> --tier overview [--series <name>]` |
-| Trainer output | `rfabric compute-attempt ls -f computeTaskId=<task-id>`, `rfabric compute-attempt logs <attempt-id> --tail 200` |
+| Trainer output, machine load | `rfabric compute-attempt ls -f computeTaskId=<task-id>`, `rfabric compute-attempt logs <attempt-id> --tail 200`, `rfabric compute-attempt system-metrics <attempt-id> [--node <n>] [--tier chart]` |
 | Checkpoints | `rfabric checkpoint ls -f trainingRunId=<run-id>`, `rfabric checkpoint download <checkpoint-id> <dir>` |
+| Run outputs, media | `rfabric training-run outputs ls <run-id>`, `rfabric training-run outputs download <run-id> --dir <dir>`; `rfabric training-run media ls <run-id> [--series <name>] [--step-from <step> --step-to <step>]`, `rfabric training-run media download <run-id> <media-id> [--dest <file>]`; a download whose SHA-256 does not match is deleted and exits 1 |
 | Cancel | `rfabric training-run cancel <run-id> --reason "..."` |
 | Retry, resume | `rfabric training-run retry <run-id> [--resume-from <checkpoint-id>]` |
+| Continue, read outputs | `rfabric training run <template slug or id> --experiment <experiment-id> --resume-from <checkpoint-id>`, `--input-run-output <tro-id>` (repeatable) |

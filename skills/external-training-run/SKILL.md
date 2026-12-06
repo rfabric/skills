@@ -1,12 +1,12 @@
 ---
 name: external-training-run
 description: >-
-  A training run that ran outside rFabric, recorded as a TrainingRun with its status, metrics, logs and verified checkpoint bytes, ready to evaluate or promote. Use when asked to record, track, report or import a run trained locally, on a cluster or by a vendor, to import finished runs from an experiment tracker, to register or upload a checkpoint, to find out why a checkpoint is not verified, or to export a run's reproducibility record. Not for training on rFabric compute - that is `training-run`.
+  A training run that ran outside rFabric, recorded as a TrainingRun with its status, metrics, logs, media, run outputs and verified checkpoint bytes, ready to evaluate or promote. Use when asked to record, track, report or import a run trained locally, on a cluster or by a vendor, to import finished runs from an experiment tracker, to register or upload a checkpoint, to upload rollout videos, plots or result files of such a run, to raise an alert from it, to find out why a checkpoint is not verified, or to export a run's reproducibility record. Not for training on rFabric compute - that is `training-run`.
 ---
 
 # Record a run trained outside rFabric
 
-The user ends up with a TrainingRun (`run_...`) that rFabric did not execute but knows in full: what it trained on, how it went, and its Checkpoint (`ckpt_...`) with bytes rFabric stores and has verified. A run whose compute config names no image is never started by rFabric: the trainer, or you on its behalf, reports to it. The run belongs to an Experiment (`exp_...`); each checkpoint file travels through one UploadSession (`ups_...`).
+The user ends up with a TrainingRun (`run_...`) that rFabric did not execute but knows in full: what it trained on, how it went, and its Checkpoint (`ckpt_...`) with bytes rFabric stores and has verified. A run whose compute config names no image is never started by rFabric: the trainer, or you on its behalf, reports to it. The run belongs to an Experiment (`exp_...`); each checkpoint file travels through one UploadSession (`ups_...`). Optionally the run also carries media (images, video, audio, histograms, point clouds, plots at a training step) and run outputs (`tro_...`, result files such as an exported policy).
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -21,8 +21,11 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 5 | Upload its bytes | agent, from the machine that holds the files | `checkpoints.upload`, `checkpoints.upload-sessions`, `checkpoints.upload-sessions-parts`, `checkpoints.upload-sessions-complete` | per file: assembly and a SHA-256 check |
 | 6 | Confirm verification | agent | `checkpoints.get`, `checkpoints.download-url` | rFabric digests every file again; report after 10 minutes |
 | 7 | Export the record | agent | `training-runs.reproducibility-export`, `training-runs.export` | none |
+| 8 | Media, run outputs and alerts (optional) | agent, or the user's trainer | `training-runs.create-media`, `training-runs.create-outputs`, their upload session operations, `training-runs.alerts` | per file: assembly and a SHA-256 check |
 
-Order matters in one place: metrics and logs are refused once the run is closed, so step 3 comes after the last metric. Checkpoints can be registered from the first in-flight report on, also after the run is closed.
+Order matters in two places: metrics and logs are refused once the run is closed, so step 3 comes after the last metric; run outputs are accepted until 1 hour after the run closed. Checkpoints can be registered from the first in-flight report on, also after the run is closed.
+
+A Python trainer can do steps 1 to 3 and 8 by itself with `TrainingHarness` of the SDK `rfabric-sdk` (`log_media`, `register_output`, `alert`): then you only read what arrives.
 
 ## Before you start
 
@@ -84,7 +87,8 @@ Order matters in one place: metrics and logs are refused once the run is closed,
 - `config` is required; every top-level key is a parameter of the run. `computeConfig` without an image is a description: `gpuCount` there lets the workspace's training portfolio count the run's GPU hours.
 - `datasetVersionIds`: versions of this workspace whose `exportStatus` is `completed`, each once. Leave it out for data rFabric does not hold.
 - Base weights: `baseModelId` (a Model, `mdl_...`) or `externalBaseRef` (`identifier`, `weightHash`), not both.
-- The run starts `queued`. At its first in-flight report `config`, the data, `codeVersion`, `randomSeed`, the base and `environment` freeze; afterwards only `name`, `notes`, `tags` and `attributes` change (`training-runs.update`). Read the record back to the user before step 2.
+- `inputTrainingRunOutputIds` (optional): run outputs (`tro_...`) of other runs of the workspace this run trains from, at most 32, each `stored`; lineage then links them to this run.
+- The run starts `queued`. At its first in-flight report `config`, the data, the input run outputs, `codeVersion`, `randomSeed`, the base and `environment` freeze; afterwards only `name`, `notes`, `tags` and `attributes` change (`training-runs.update`). Read the record back to the user before step 2.
 
 ### 2. Report status, metrics and logs
 
@@ -107,8 +111,9 @@ A run that already finished is reported the same way, late: `running` with its r
 **Logs**: `training-runs.create-logs` with a unique `batchId` and `lines`, each `timestamp`, `level`, `source`, `text`, optional `worker`; at most 1 MiB per batch. `sensitive` true marks the batch for the shorter retention. Do not send lines that contain secrets.
 
 - Retention, unless the workspace changed it: metric points 365 days, log lines 90 days, sensitive log lines 30 days. A run whose Checkpoint was promoted to a Model keeps all of it.
+- Limits per run, read from `ingestionLimits` on `training-runs.get` (`limit` and `used`): metric points per minute (30,000 unless the workspace set another), distinct metric series (10,000), and the size of one log line or one entry of a status report's `metrics` (65,536 bytes). A batch over a limit is refused whole and nothing of it is stored (Problems).
 - A distributed trainer that puts `worker` on its points and reports a series named `throughput` can be diagnosed with `training-runs.worker-summary`: mean throughput per worker, `stragglers` (below 80% of the mean), `desync` (latest steps more than 10 apart).
-- Read back what arrived: `training-runs.get`, `training-runs.list-metrics`, `training-runs.list-logs`, `training-runs.transitions`.
+- Read back what arrived: `training-runs.get` (with `metricSummaries`: per series `last`, `min`, `max`, `mean` and `direction`), `training-runs.list-metrics`, `training-runs.list-logs`, `training-runs.transitions`.
 - A trainer that reports by itself runs the CLI commands at the end, in a terminal where the user is signed in.
 
 ### 3. Close the run
@@ -119,15 +124,15 @@ Send every remaining metric and log batch first. Then one last `training-runs.st
 
 `checkpoints.create` with `trainingRunId`, `step`, and optionally `epoch`, `formatLabel` (for example `safetensors`) and `metrics`. Without `storageRef` the Checkpoint starts with `storageState` `unverified` and waits for its bytes.
 
-- `metrics` with `val_loss` or `loss` decide the run's `bestCheckpoint`: the lowest `val_loss`, else the lowest `loss`.
+- `metrics` with `val_loss` or `loss` decide the run's `bestCheckpoint`: the best `val_loss` by its direction (`rule` `best_val_loss`; lowest unless the Experiment declares otherwise), else the best `loss` (`best_loss`), else the last Checkpoint (`final`).
 - The run must have reported an in-flight status, and must not be `cancelled`.
 
 ### 5. Upload its bytes
 
 1. **Manifest**: for every file of the checkpoint directory its `relativePath` (letters, digits, `.`, `_`, `-` and `/`; no `.` or `..` segment; each once), `sizeBytes` and lowercase hex `sha256`. At most 10,000 files. Tell the user the file count and the total size. With many files, prefer `rfabric checkpoint upload` (The rfabric CLI).
 2. **Start**: `checkpoints.upload` with body `{"files": [...]}`. It returns `uploadGroupId` and one entry in `sessions` per file: `relativePath`, `sessionId`, `status`, `parts` (`partNumber`, `url`). A session that is already `completed` holds bytes the workspace stores: send nothing for it.
-3. **Send each `inProgress` file**: `checkpoints.upload-sessions` gives `partSizeBytes`, `partCount` and `acknowledgedParts` (part number to `etag` of the parts already recorded: skip them and reuse those `etag` values). Part n is the bytes from (n-1) x `partSizeBytes`, `partSizeBytes` long, the last part shorter. PUT it to its `url` as the base skill describes and keep the `etag`. The start response signs at most the first 100 parts; sign more with `checkpoints.upload-sessions-parts` (`fromPartNumber`, `toPartNumber`). On a large file, record progress as you go with `checkpoints.upload-sessions-parts-acknowledge` (`parts`, each `{"partNumber", "etag"}`): an interrupted upload then continues after the last recorded part.
-4. **Finish each file**: `checkpoints.upload-sessions-complete` with every `{"partNumber", "etag"}`. It answers 202: rFabric assembles the file and checks its size and SHA-256 in the background. Poll `checkpoints.upload-sessions` until `status` is `completed`. `aborted` with an `abortReason` means the assembled bytes did not match what the manifest declared: the Checkpoint is back to `unverified`; start again at 2.
+3. **Send each `inProgress` file**: `checkpoints.upload-sessions` gives `partSizeBytes`, `partCount` and `acknowledgedParts` (part number to `etag` of the parts already recorded: skip them and reuse those `etag` values). Part n is the bytes from (n-1) x `partSizeBytes`, `partSizeBytes` long, the last part shorter. PUT it to its `url` as the base skill describes and keep the `etag`. The start response signs at most the first 100 parts; sign more with `checkpoints.upload-sessions-parts` (`fromPartNumber`, `toPartNumber`). After each PUT, acknowledge the part with `checkpoints.upload-sessions-parts-acknowledge` (`parts`, each `{"partNumber", "etag"}`), a file of one part too: completion refuses a part that was not acknowledged (`part_not_acknowledged`), and an interrupted upload continues after the last acknowledged part.
+4. **Finish each file**: once every part is acknowledged, `checkpoints.upload-sessions-complete` with every `{"partNumber", "etag"}`. It answers 202: rFabric assembles the file and checks its size and SHA-256 in the background. Poll `checkpoints.upload-sessions` until `status` is `completed`. `aborted` with an `abortReason` means the assembled bytes did not match what the manifest declared: the Checkpoint is back to `unverified`; start again at 2.
 
 - Interrupted: call `checkpoints.upload` again with the identical manifest. It returns the same sessions and the upload continues.
 - To give up: `checkpoints.upload-sessions-abort` on each open session. The next `checkpoints.upload` starts the upload over.
@@ -150,6 +155,14 @@ A verified Checkpoint cannot be uploaded again. To replace its bytes, register a
 
 - `training-runs.reproducibility-export` returns `document` (`config`, `datasetVersionIds`, `simAssetVersionIds`, `codeVersion`, `ci` (the CI build that launched the run, null for this run), `image` (the trainer image, null without one), `baseModelId`, `randomSeed`, `environment`, `metrics`, `provenanceMix`, `consumedManifestChecksum`, `runId`, `exportedAt`, `schemaVersion`) and `signature`, a base64 HMAC-SHA256 over the document's JSON. Hand both over together and unchanged: any edit to the document breaks the signature.
 - `training-runs.export` returns the run's stored fields and every metric point in one answer. It can be large; save it to a file instead of printing it.
+
+### 8. Media, run outputs and alerts
+
+Both kinds of file go up like a checkpoint file (step 5): the create call opens an upload session and returns `upload` (`sessionId`, `parts` with signed `url`s, `status`). PUT each part and acknowledge it right after its PUT with the session's parts-acknowledge operation (below; `parts`, each `{"partNumber", "etag"}`), a file of one part too; then complete the session with every `{"partNumber", "etag"}`. Completion without the acknowledgement refuses the part as `part_not_acknowledged`. Poll the session until it is `completed`. The same create again (same content) answers 200 with the existing item and its session handle, so an interrupted upload resumes.
+
+- **Media**: `training-runs.create-media` with `series`, `step`, `mediaType`, `sizeBytes` and `contentHash` (lowercase hex SHA-256). Types and limits: `image/png`, `image/jpeg`, `image/webp` (20 MiB), `video/mp4` (500 MiB), `audio/wav`, `audio/mpeg`, `audio/ogg` (100 MiB), and JSON documents `application/vnd.rfabric.histogram+json`, `application/vnd.rfabric.point-cloud+json`, `application/vnd.rfabric.plot+json` (16 MiB; their shapes are in the operation's description). Session operations: `training-runs.media-upload-sessions`, `training-runs.media-upload-sessions-parts`, `training-runs.media-upload-sessions-parts-acknowledge`, `training-runs.media-upload-sessions-complete`, `training-runs.media-upload-sessions-abort`. The item turns `stored`, or `failed` with `failureReason`; read with `training-runs.list-media`.
+- **Run outputs**: `training-runs.create-outputs` with `name` (path relative to the output directory, unique per run), optional `typeLabel` (for example `onnx`), `sizeBytes` and `contentHash`, while the run is open or within 1 hour after it closed. Session operations: `training-runs.outputs-upload-sessions`, `training-runs.outputs-upload-sessions-parts`, `training-runs.outputs-upload-sessions-parts-acknowledge`, `training-runs.outputs-upload-sessions-complete`, `training-runs.outputs-upload-sessions-abort`. The output turns `stored` or `failed`; read with `training-runs.list-outputs`. Other runs can read it (`inputTrainingRunOutputIds`).
+- **Alerts**: `training-runs.alerts` with a fresh `reportId`, `title` (1 to 200 characters), `text` (at most 4,000) and `severity` (`info`, `warning`, `error`, `critical`) fires an Alert on the run that reaches the run's creator and the workspace's alert routing (`alerting`). Say what it sends before the call. `status` `rateLimited`: the run already sent 10 alerts in the last 60 minutes and this one was not sent.
 
 ## Import finished runs
 
@@ -177,13 +190,20 @@ A verified Checkpoint cannot be uploaded again. To replace its bytes, register a
 | `CONFLICT` (409), "Transition ... is not allowed" | the report does not follow the allowed moves | read the run's `status`; report `running` before `completed` |
 | `CONFLICT` (409), "is terminal" | the run is closed, or someone cancelled it in rFabric | a cancelled run stays cancelled: tell the user to stop their trainer, rFabric cannot stop a process it does not run |
 | `CONFLICT` (409), `reason` `idempotency_conflict` in `details` | a `reportId` or `batchId` was reused with other content | send it under a fresh id |
-| `CONFLICT` (409), `reason` `run_terminal` in `details` | metrics or logs sent to a closed run | nothing to do; next time send them before step 3 |
+| `CONFLICT` (409), `reason` `run_terminal` in `details` | metrics or logs sent to a closed run, or a run output more than 1 hour after it closed | nothing to do; next time send them before step 3 |
 | `VALIDATION_ERROR` (422) with `offendingIndexes` in `details` | metric points with a value that is not a finite number | drop or fix those points and resend under another `batchId` |
+| `training_run_metric_rate_exceeded` (429) | the batch would take the run over its metric points per minute; nothing of it was stored | wait the `Retry-After` seconds, then resend the same batch with the same `batchId` |
+| `training_run_series_limit_exceeded` (422), `series` in `details` | the batch adds series beyond the run's series limit | send points of existing series only; tell the user which new series were refused |
+| `training_run_value_too_large` (422), `index` in `details` | one log line or status `metrics` entry is over the value size limit | shorten it and resend under another id |
+| `VALIDATION_ERROR` (422), `field` in `details` `mediaType` or `sizeBytes` (with `details.limitBytes`) on media | a type rFabric does not take, or a file over its type's limit | convert or shrink the file |
+| `run_output_exists` (409) | the run already has an output of that `name` with other content | pick another `name` |
+| media or output `failed` after completion | its bytes did not match `contentHash`, or a document broke its format (`failureReason` `invalid_document: <field>`) | fix the file, then create it again: a `failed` item is reopened with a new session |
 | `CONFLICT` (409), `reason` `dataset_version_not_ready` in `details` | a DatasetVersion's files are still being written | wait for `exportStatus` `completed` |
 | `CONFLICT` (409) on `checkpoints.create` | the run has not started, or was cancelled | report `running` first |
 | `VALIDATION_ERROR` (422), `code` `external_storage` in `details` | the Checkpoint was registered with `storageRef` | register another Checkpoint without it, and upload to that one |
 | `already_verified` (409) | the bytes are verified and write-once | nothing to upload; register another Checkpoint to replace them |
 | `manifest_mismatch` (409) | an upload is in progress with a different manifest | resume with the original manifest, or abort its sessions and start again |
+| `VALIDATION_ERROR` (422) on an upload session's complete, `part_not_acknowledged` or `etag_mismatch` in the message | a part was not acknowledged after its PUT, or its `etag` differs from the acknowledged one | acknowledge the missing parts with the session's parts-acknowledge operation; send a mismatched part again, acknowledge it, then complete |
 | `checkpoint_not_downloadable` (409) | rFabric holds no verified bytes for this Checkpoint | finish steps 5 and 6 |
 | `staleFlag` true on the run | no report for the stale interval | report the current status with `progress`; the flag clears |
 | 403 on `checkpoints.create` | the user lacks `training:checkpoint` (a member does) | an organization admin grants it, or an operator registers the Checkpoint |
@@ -210,6 +230,7 @@ A verified Checkpoint cannot be uploaded again. To replace its bytes, register a
 | Report status | `rfabric training-run report-status <run-id> --status running [--event-time <RFC 3339>]`, `--status completed --metrics @summary.json`, `--status failed --error-message "..."` |
 | Report metrics, logs | `rfabric training-run metrics report <run-id> --data @metrics.json`, `rfabric training-run logs <run-id> --data @logs.json` |
 | Read metrics, logs | `rfabric training-run metrics fetch <run-id> [--series <name>]`, `rfabric training-run logs <run-id> [--query <text>]` |
+| Read media, run outputs | `rfabric training-run media ls <run-id>`, `rfabric training-run outputs ls <run-id>`, `rfabric training-run outputs download <run-id> --dir <dir>` |
 | Register a Checkpoint for upload | `rfabric checkpoint create --data '{"trainingRunId":"run_...","step":20000,"formatLabel":"safetensors"}'` |
 | Upload and wait for verification | `rfabric checkpoint upload <checkpoint-id> <dir> [--verify-timeout 30m]` |
 | Download | `rfabric checkpoint download <checkpoint-id> <dir>` |
