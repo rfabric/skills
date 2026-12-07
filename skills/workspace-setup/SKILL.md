@@ -267,7 +267,7 @@ Use these operations rather than `workspaces.delete`: they keep the confirmation
 ## Next
 
 - `member-access`: who reaches which workspace, with which role.
-- `storage-connection`: connect the buckets data comes from.
+- `storage-connection`: connect the buckets data comes from, or a bucket that holds the workspace's results (data storage).
 - `compute-setup`: choose where training and simulation run.
 - `robot-enrollment`: bring the first robot online.
 - `data-governance`: residency pins, retention and legal holds on top of the regions defined here.

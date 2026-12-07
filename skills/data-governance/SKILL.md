@@ -97,6 +97,8 @@ Report the state as one table before proposing a change.
 
 A Workspace pin may only tighten: a Region in another cloud region than the Organization pin is refused. To change a pin, pin again with another Region.
 
+A workspace that keeps its results in its own bucket (the data storage setting `storage.dataStorageConnectionId`, owned by `storage-connection`) needs that bucket in the pinned cloud region: choosing a connection in another region is refused with 422 `data_storage_region_mismatch`. Before a new pin, read `workspaces-settings.get-effective` with that key and, when it names a connection, its `region` (`storage-connections.get`). A pin outside that region stops the workspace's compute work (409 `data_storage_unavailable`, `reason` `region_mismatch`) until the data storage changes: tell the user before the pin.
+
 Proof for an auditor: `compliance.attestation-residency` (`organizationId`, optional `workspaceId`, `periodFrom`, `periodTo`) returns, per data class, the Region and count, the completed cross-region transfers of the period (or a `zeroTransfersStatement`) and a `signature` (SHA-256 of the document). It is recorded in the audit log. Save it to a file for the user.
 
 Done when: the pin reads back, and the residency report shows no data in a Region the pin excludes (or you told the user which data remains there).

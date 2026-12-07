@@ -30,7 +30,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 ## Before you start
 
 - **Permissions**: `dataset:create` to create, start, rerun and cancel imports and to reprocess; `dataset:read` to read them (built-in roles `member`, `operator`, `admin`, `owner`). `importQuarantine:resolve` to discard a quarantined root (`operator`, `admin`, `owner`). The bucket notification setup needs an organization admin.
-- **Needs**: a StorageConnection with `status` `verified` that the workspace can use: `storage-connection` creates and verifies it.
+- **Needs**: a StorageConnection with `status` `verified` that the workspace can use: `storage-connection` creates and verifies it. Read access is enough: `writable` may be `false`.
 - **Ask the user**:
 
 | Input | Why | How to find it or default |

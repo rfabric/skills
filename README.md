@@ -16,7 +16,7 @@ Ask your agent in your own words; it picks the skill. The stages follow the loop
 | Orient | [`workspace-status`](skills/workspace-status/SKILL.md) | Where you stand: your organization and workspaces, what waits for you, what is running or failed |
 | Set up | [`workspace-setup`](skills/workspace-setup/SKILL.md) | Organization, workspaces, projects, environments, regions and settings |
 | Set up | [`member-access`](skills/member-access/SKILL.md) | Who can do what and why; access narrowed, time-boxed, reviewed or ended; sessions and sign-in policy |
-| Set up | [`storage-connection`](skills/storage-connection/SKILL.md) | Connect an Amazon S3, Google Cloud Storage or S3-compatible bucket, with the steps in your cloud account |
+| Set up | [`storage-connection`](skills/storage-connection/SKILL.md) | Connect an Amazon S3, Google Cloud Storage or S3-compatible bucket, with the steps in your cloud account; keep a workspace's results in it (data storage) |
 | Set up | [`compute-setup`](skills/compute-setup/SKILL.md) | Compute for training, simulation, enrichment and builds: rFabric's cloud or your own cloud account, container registry access, quota |
 | Set up | [`model-vendor-credential`](skills/model-vendor-credential/SKILL.md) | Connect a model vendor account (OpenAI, Anthropic, Hugging Face) |
 | Set up | [`ci-integration`](skills/ci-integration/SKILL.md) | Run rFabric from one rfabric.yaml in your repository: connect it to GitHub Actions, GitLab CI or Bitbucket Pipelines with no stored secret, get the check rFabric on every pull request, publish on merge, train and release from protected tags |
