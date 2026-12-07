@@ -14,7 +14,7 @@ The user ends up with rules that rFabric enforces (where data lives, how long it
 - **LegalHold** (`hld_...`): while `active`, protects the data in its scope from retention and erasure.
 - **ErasureCase** (`erc_...`): one erasure request: opened, enumerated, executed, closed with a signed certificate.
 - **CrossRegionOperation** (`cro_...`): one recorded and approved movement of data between two Regions.
-- **EgressAllowlist** (`eal_...`): the domains the Organization's webhooks and chat messages may go to.
+- **EgressAllowlist** (`eal_...`): the domains the Organization's webhooks, chat messages and experiment tracker calls may go to.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -218,10 +218,11 @@ A transfer is a record with an approval trail. It moves no data itself.
 
 ### 7. Control and audit egress
 
-- **Allowlist**: `egress-allowlists.list` for the Organization. With an `active` allowlist that has domains, a webhook subscription can only be created or pointed at a URL whose host is a listed domain or a subdomain of one, and alerts reach a Slack channel only while slack.com is listed (otherwise each post is skipped as `egress_denied`, `alerting`). Without one, any URL is accepted.
+- **Allowlist**: `egress-allowlists.list` for the Organization. With an `active` allowlist that has domains, a webhook subscription can only be created or pointed at a URL whose host is a listed domain or a subdomain of one, alerts reach a Slack channel only while slack.com is listed (otherwise each post is skipped as `egress_denied`, `alerting`), and rFabric calls an experiment tracker (Weights & Biases) only at a listed host. Without one, any URL is accepted.
+- **Experiment trackers**: before every call to a tracker connection's host (its verify; the tracker settings rFabric hands a trainer at each attempt; a mirror rule created or set active again, and each copy it makes; a project list and each batch of a project import: `training-run`, `external-training-run`), rFabric checks the host against the allowlist and the connection's declared `cloudRegion` against the Workspace: with a residency pin it must equal the pinned Region's `cloudRegion`; with allowed Regions (`governance.allowedRegionIds`) one of them must have it; a connection that declares none is refused under either. A refusal is 403 `egress_refused` naming `details.governingRule` (`egressAllowlist`, `governance.residencyRegionId` or `governance.allowedRegionIds`) and calls nothing; a trainer then starts without the tracker, a copy stops and an import ends `failed`. A pin, allowed Regions or allowlist set later applies from the next call: tell the user which tracker connections it stops (`integration-connections.list` with `category` `experiment_tracker` shows each `config`).
 - Keep one allowlist per Organization: change it with `egress-allowlists.update` (`domains`, `status` `active` or `disabled`); create one with `egress-allowlists.create` only when none exists.
 - Before the change: existing subscriptions are not rechecked. List them with `webhook-subscriptions.list`, compare their hosts with the new domains, and tell the user which ones fall outside.
-- **Audit**: `egress-audit.list` (`organizationId`, optional `workspaceId`, `from`, `to`, `eventType`) returns the newest 500 deliveries: `eventType`, `endpointUrl`, `payloadProfile`, `status`, `deliveredAt`, `deliveryRegion`. Narrow the window to see older ones. Report by endpoint: what left, to where, from which region.
+- **Audit**: `egress-audit.list` (optional `workspaceId`, `from`, `to`, `eventType`; the user's own Organization unless a platform operator names another in `organizationId`) returns the newest 500 entries by `occurredAt`. A webhook delivery fills `eventType`, `endpointUrl`, `payloadProfile`, `status`, `deliveredAt`, `deliveryRegion`; a tracker call fills `integrationConnectionId`, `host`, `operation` (`verify`, `attachment`, `mirror`, `import`), `outcome` (`admitted` or `refused`), `cloudRegion` and `governingRule` (null when admitted); the other kind's fields are null. `eventType` keeps webhook deliveries only. Narrow the window to see older ones. Report by endpoint and host: what left, to where, from which region, and what was refused under which rule.
 
 ### 8. Produce evidence
 
@@ -262,6 +263,8 @@ Each of these is recorded in the audit log with the user as actor. Save document
 | `409` `CONFLICT` "lineage enumeration is incomplete" | too much derived data to enumerate in one case | split the scope (fewer robots, a shorter `timeWindow`) |
 | `409` `CONFLICT` "Offboarding blocked by active legal hold"; case `blocked-by-hold` | a hold is active in the Organization | release the hold if the user may, then open a new offboarding case: a blocked one cannot be resumed |
 | `422` "not on the organization egress allowlist" on a webhook | the URL's host is outside the allowlist | add the domain (step 7) or use an allowed endpoint |
+| `403` `egress_refused` on a tracker connection | step 7, Experiment trackers: `details.governingRule` names the rule, with `details` `host` and `details.cloudRegion` | add the host's domain, use a tracker host in the required region, or change the Workspace rule |
+| `503` `egress_check_unavailable` | the allowlist or the residency settings could not be read; nothing was called | try again in a moment |
 
 ## Done when
 
@@ -286,4 +289,5 @@ Each of these is recorded in the audit log with the user as actor. Save document
 | Residency report | `rfabric governance workspace residency-report <workspace-id> --format md` |
 | Regions | `rfabric region ls` |
 | Cross-region operations | `rfabric cross-region-operation ls` |
+| Egress audit | `rfabric egress-audit ls [--workspace <workspace slug or id>] [--from <RFC 3339>] [--to <RFC 3339>] [--event-type <type>]` |
 | Any other operation | `rfabric api get '/api/compliance/residency-pin?scopeType=workspace&scopeId=<workspace-id>'`, `rfabric api post /api/compliance/retention-preview --data @policy.json` |

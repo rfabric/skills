@@ -35,9 +35,9 @@ Ask your agent in your own words; it picks the skill. The stages follow the loop
 | Simulate | [`sim-asset-build`](skills/sim-asset-build/SKILL.md) | Build simulation assets for a robot from a prompt: plan, review, build, qualify or rebuild, publish; add the robot model a build needs |
 | Simulate | [`simulator-setup`](skills/simulator-setup/SKILL.md) | Make a simulator runnable: adapter profile, simulator image, sim assets |
 | Simulate | [`simulation-suite`](skills/simulation-suite/SKILL.md) | Define scenarios and a suite, run a candidate against a baseline in simulation |
-| Train | [`training-run`](skills/training-run/SKILL.md) | Train a policy on rFabric compute from a launch template, kept in rFabric or as files in your repository; follow its metrics, machine load and media, retry or continue it, take its checkpoint and outputs |
+| Train | [`training-run`](skills/training-run/SKILL.md) | Train a policy on rFabric compute from a launch template, kept in rFabric or as files in your repository; log it to Weights & Biases, or mirror runs, checkpoints, evaluations and models there; follow its metrics, machine load and media, retry or continue it, take its checkpoint and outputs |
 | Train | [`experiment`](skills/experiment/SKILL.md) | Group runs around a hypothesis, launch follow-ups, run parameter sweeps, compare, conclude |
-| Train | [`external-training-run`](skills/external-training-run/SKILL.md) | Record a run trained elsewhere: status, metrics, logs, media, run outputs, checkpoint upload |
+| Train | [`external-training-run`](skills/external-training-run/SKILL.md) | Record a run trained elsewhere: status, metrics, logs, media, run outputs, checkpoint upload; import finished runs or a whole Weights & Biases project |
 | Package | [`model-release`](skills/model-release/SKILL.md) | Promote a checkpoint to a model and take it through approval |
 | Package | [`artifact-build`](skills/artifact-build/SKILL.md) | Package a model with its inference image as a deployable artifact |
 | Evaluate | [`evaluation-definitions`](skills/evaluation-definitions/SKILL.md) | Metrics, criteria, scenarios and protocols: author, test, publish |

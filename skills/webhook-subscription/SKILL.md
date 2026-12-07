@@ -1,7 +1,7 @@
 ---
 name: webhook-subscription
 description: >-
-  rFabric events delivered to your own HTTPS endpoint - a signed webhook subscription, tested, watched, and recovered after an outage by replaying what was missed. Use when asked to send rFabric events (training runs, deployments, datasets, alerts) to a URL, set up or verify a webhook, check why deliveries fail, see dead-lettered deliveries, replay deliveries, pause or re-enable a webhook, or rotate its signing secret. Not for alerts in a Slack channel - that is `alerting`.
+  rFabric events delivered to your own HTTPS endpoint - a signed webhook subscription, tested, watched, and recovered after an outage by replaying what was missed. Use when asked to send rFabric events (training runs, evaluations, models, deployments, datasets, alerts) to a URL, set up or verify a webhook, check why deliveries fail, see dead-lettered deliveries, replay deliveries, pause or re-enable a webhook, or rotate its signing secret. Not for alerts in a Slack channel - that is `alerting`.
 ---
 
 # Deliver rFabric events to your endpoint
@@ -14,7 +14,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 
 | # | Step | Who | Operations | Wait |
 | --- | --- | --- | --- | --- |
-| 1 | Choose the events | agent, user agrees | `event-catalog.list`, `webhook-subscriptions.list` | none |
+| 1 | Choose the events | agent, user agrees | `event-catalog.list`, `event-catalog.get`, `webhook-subscriptions.list` | none |
 | 2 | Create the subscription | agent, or the user in their own terminal | `webhook-subscriptions.create` | none |
 | 3 | Verify signatures at the endpoint | user, in their receiver's code | none | the user's change |
 | 4 | Send a test | agent | `webhook-subscriptions.test-delivery` | the endpoint's answer, up to 30 seconds |
@@ -33,7 +33,7 @@ A user with a subscription who asks why deliveries fail starts at step 5.
 | Input | Why | How to find it or default |
 | --- | --- | --- |
 | Endpoint URL | where deliveries go | theirs |
-| Which events | a subscription sends only what it selects | propose from their request; `event-catalog.list` lists every type |
+| Which events | a subscription sends only what it selects | propose from their request; `event-catalog.list` lists every type, `event-catalog.get` shows one type's payload |
 | Payload profile | how much each delivery carries | default `thin` (Decisions) |
 | Where the signing secret is kept | it is shown once | their secret manager |
 
@@ -53,7 +53,9 @@ A user with a subscription who asks why deliveries fail starts at step 5.
 
 ### 1. Choose the events
 
-`event-catalog.list` lists every event type with its payload. A selector is an exact type (`trainingRun.statusChanged`) or a family (`trainingRun.*`). Check `webhook-subscriptions.list` (query `workspaceId`) for a subscription that already sends to the same URL: extend it with `webhook-subscriptions.update` instead of adding a second.
+`event-catalog.list` lists every event type with its `family` and `description`. `event-catalog.get` with `pathParameters` `type` returns one type with `schema`, the JSON Schema of its `data`, and `example`, a `data` that matches it: show the user the example of each type they pick, so their receiver is written against real keys. A selector is an exact type (`trainingRun.statusChanged`) or a family (`trainingRun.*`). Check `webhook-subscriptions.list` (query `workspaceId`) for a subscription that already sends to the same URL: extend it with `webhook-subscriptions.update` instead of adding a second.
+
+Evaluation and model events (families `evaluation.*` and `model.*`, and the deployment acceptance events of the `deployment.*` family) reach the subscriptions of their Workspace: their `data` carries `workspaceId` and `organizationId`, and names each entity by its own id key (`evaluationJobId`, `evaluationReportId`, `evaluationRunId`, `modelId`, `deploymentId`). With `payloadProfile` `thin`, `data` holds `entityType`, `entityId` and the type's thin fields, for example `evaluationReportId` for a generated report.
 
 ### 2. Create the subscription
 
@@ -146,7 +148,7 @@ To pause an endpoint on purpose: `webhook-subscriptions.disable` stops new deliv
 
 | Step | CLI |
 | --- | --- |
-| Event types | `rfabric api get /api/event-catalog --output json` |
+| Event types | `rfabric api get /api/event-catalog --output json`; one type with its payload schema and example: `rfabric api get /api/event-catalog/<type> --output json` |
 | Create (user's own terminal) | `rfabric api post /api/webhook-subscriptions --data @subscription.json --output json` |
 | Test | `rfabric api post /api/webhook-subscriptions/<subscription-id>/test-delivery --data '{"eventType":"trainingRun.statusChanged"}'` |
 | Health, deliveries | `rfabric api get /api/webhook-subscriptions/<subscription-id>/health`, `rfabric api get /api/webhook-deliveries --query-param subscriptionId=<subscription-id>`, `rfabric api get /api/webhook-deliveries/<delivery-id>` |

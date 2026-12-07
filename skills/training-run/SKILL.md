@@ -1,7 +1,7 @@
 ---
 name: training-run
 description: >-
-  A policy trained on rFabric compute - a TrainingRun with metrics, system metrics, media, outputs and checkpoints, launched from a LaunchTemplate that pins your trainer image. Use when asked to train, fine-tune or launch training (imitation learning on a dataset version, reinforcement learning in simulation), build a trainer image, create a launch template or a training entry of rfabric.yaml, preview a launch's cost, follow a run, download a checkpoint or a run output, continue a finished run from a checkpoint, or cancel, retry, resume or diagnose a run. Not for runs trained elsewhere (`external-training-run`), comparing runs or sweeps (`experiment`) or training from a protected tag (`ci-integration`).
+  A policy trained on rFabric compute - a TrainingRun with metrics, system metrics, media, outputs and checkpoints, launched from a LaunchTemplate that pins your trainer image. Use when asked to train, fine-tune or launch training (imitation learning on a dataset version, reinforcement learning in simulation), build a trainer image, create a launch template or a training entry of rfabric.yaml, preview a launch's cost, log or mirror runs to Weights & Biases, follow a run, download a checkpoint or a run output, continue a finished run from a checkpoint, or cancel, retry, resume or diagnose a run. Not for runs trained elsewhere (`external-training-run`), comparing runs or sweeps (`experiment`) or training from a protected tag (`ci-integration`).
 ---
 
 # Train a policy on rFabric compute
@@ -35,6 +35,7 @@ Steps 1 to 3 happen once per trainer. A user who already has a LaunchTemplate st
 | create or edit a LaunchTemplate | `training:configure` | admin, owner |
 | cancel, retry | `training:cancel`, `training:retry` | operator, admin, owner |
 | read pools, attempt logs, quota | `compute:read` | member, operator, admin, owner |
+| attach an experiment tracker connection | `training:attachTracker` | member, operator, admin, owner |
 
   A member or operator launches from an existing LaunchTemplate; creating or editing one needs an admin or owner. Say so in the plan. A 403 names the missing permission as a training action, for example "run.launch" for `training:launch`.
 - **Needs**:
@@ -53,6 +54,7 @@ Steps 1 to 3 happen once per trainer. A user who already has a LaunchTemplate st
 | Which parameters and compute settings a launch may change | `allowedOverrideKeys` | default: the parameters only |
 | Runtime cap and GPU-hour limit | a hard stop on cost | recommend both; without a cap a run may hold a machine for 24 hours |
 | Which DatasetVersions | the data of an imitation learning run | `dataset-versions.list` in the workspace |
+| Whether runs reach Weights & Biases | the trainer logs there itself (tracker attachment), or rFabric copies runs, checkpoints, evaluations and model versions there (mirror rule) | read `experiment-tracker.md` in this skill's directory |
 
 ## Decisions
 
@@ -115,6 +117,7 @@ Done when: you hold `<registry>/<repository>@sha256:<64 hex>`. Nothing has pulle
 - `guardrails`: `allowedOverrideKeys` is one list for parameters and compute settings alike (add `image` to let a launch run another trainer image, as a pipeline does); `maxRuntimeS` caps a run (24 hours without it); `maxGpuHours` is the GPU-hour budget of one run; `maxGpuCount` caps `gpuCount`; `maxInfraRetries` (3 without it) is how often a lost machine is replaced.
 - `requiredTags`: tags every launch must carry. `architecture`: the model architecture this code trains and can continue; Models promoted from the runs inherit it. `metricDirections` (optional): per metric series `higher_is_better` or `lower_is_better`, for series whose name misleads (by default a series ending in `loss` is lower-is-better, every other higher-is-better); an Experiment's own entry wins (`experiment`).
 - Reinforcement learning: `"datasetFormat": null`, and `simAssetVersionIds` for what every launch stages unless it names its own list.
+- `experimentTrackerConnectionId` (optional): a verified Weights & Biases connection every run of the template logs to; connecting W&B and what the trainer receives are in `experiment-tracker.md`.
 - Leave out `computePoolId` and `computeTargetId` to place runs on the workspace's default compute target.
 - Change it later with `launch-templates.update`; launched runs keep the config they started with. A template with a non-null `ci` is managed from a repository: `launch-templates.update` and `launch-templates.delete` refuse it with `definition_repository_managed` (409), and the change goes into its file. `launch-templates.delete` refuses a template an improvement program uses with `launch_template_in_use` (409, `details.improvementProgramIds`).
 - Keep the training in the repository instead: a `training` entry of rfabric.yaml is the trainer folder, its command, data, compute and `limit`; merging publishes it as a launch template, and its trainer image is built from the folder at each commit. Read `rfabric-yaml.md` in this skill's directory when the user wants that, runs `rfabric run training`, or a template is refused with `definition_repository_managed`.
@@ -155,6 +158,7 @@ Find the Experiment with `experiments.list` (query `workspaceId`), or create one
 | `inputTrainingRunOutputIds` | run outputs (`tro_...`) of other runs the trainer reads, at most 32, each `stored` (`training-runs.list-outputs`) | the same |
 | `tags` | must include every `requiredTags` entry | the same |
 | `name` | optional; left out, the run gets the name the preview suggests | the same |
+| `experimentTrackerConnectionId` | left out: the template's tracker attachment; an id: another verified tracker connection (needs `training:attachTracker`); `null`: none for this run (`experiment-tracker.md`) | the same |
 
 The run comes back `queued` with `estimateDurationMinutes`, `estimateCostUsd`, `operationId`, `computeTaskId` and `appUrl` (its page in the app). After a timeout repeat the call with the same `idempotencyKey`. A run launched by a pipeline also carries `ci`, the build that launched it (`ci-integration`).
 
@@ -177,6 +181,7 @@ Poll `training-runs.get` every 30 seconds.
 - Trainer output: the run's attempts are `compute-attempts.list` with query `computeTaskId`; the highest `attemptNumber` is the current one; `compute-attempts.logs` (query `tail`, up to 5000) returns its last lines. More than one attempt means a machine was lost and the trainer resumed from its latest checkpoint: no action.
 - Machine load: `compute-attempts.system-metrics` on the attempt returns per node (`nodeIndex`) the CPU, memory, disk, network and per-GPU (`gpuIndex`) series sampled every 15 seconds; `nodes` is empty before the first sample. Use it for "is the GPU busy" and out-of-memory questions.
 - Media the trainer logs (images, video, audio, histograms, point clouds, plots): `training-runs.list-media` by `series`, and by step with `stepFrom` and `stepTo` (inclusive; one step is `stepFrom` = `stepTo` = that step); a `stored` item downloads through `training-runs.media-download-url`. The run page in the app shows them in a gallery with a step slider.
+- `trackerRunUrl` is the run's Weights & Biases page ("Open in tracker" in the app) when the run has a tracker attachment, came from a W&B import or was copied by a mirror rule; null otherwise. The run page's Tracker mirror section shows each mirror rule's copy of the run: its state, last copy, error and W&B link (`experiment-tracker.md`, step 8).
 - `gpuHours` on the run is what it has consumed so far; `staleFlag` true means it has been silent longer than the workspace's stale interval (15 minutes by default). A multi-node run reports metrics from its first node only. `ingestionLimits` shows the run's limits on metric points per minute, metric series and report value size, with what it used.
 - To be told when a metric breaks a threshold, or when the trainer raises an alert itself: `alerting`, Alerts on training runs.
 - Stop following after 15 minutes, or once the run is `running` with a first metric: report the status, the step, the estimate and that "check run `<id>`" picks it up.
@@ -195,7 +200,7 @@ Run outputs are the files the trainer wrote to its output directory, listed when
 
 ## Retry, resume or continue
 
-`training-runs.retry` works on a `failed` or `cancelled` run and creates another `queued` run with the same image, config, data, assets and template, linked through `retryOfTrainingRunId`. It is a launch: quota and budget are checked again, and it spends compute again. Say so before the call.
+`training-runs.retry` works on a `failed` or `cancelled` run and creates another `queued` run with the same image, config, data, assets, template and tracker attachment, linked through `retryOfTrainingRunId`. It is a launch: quota and budget are checked again, and it spends compute again. Say so before the call.
 
 - Resume: body `{"resumeFromCheckpointId": "ckpt_..."}`, a Checkpoint of the run or of a run it was retried from. Without it the retry starts at step 0.
 - `training-runs.retry-chain` returns `ancestors` (oldest first) and `descendants`: use it to find the original run and the latest attempt.
@@ -236,6 +241,7 @@ Run outputs are the files the trainer wrote to its output directory, listed when
 | `CONFLICT` (409), `reason` `dataset_version_not_ready` in `details` | the version's files are still being written | wait for `exportStatus` `completed` |
 | `asset_qualification_insufficient` (422) | a staged SimAssetVersion or a dependency is below `interaction_eval`; `details` lists the ids | qualify them: `sim-asset-build` |
 | `base_model_weights_unavailable` (422) | the base Model has no stored weights a machine can download | start from a Model whose Checkpoint bytes rFabric stores |
+| `permission_denied` (403) with `details` `action` `attachTracker`, or `VALIDATION_ERROR` (422) with `details` `field` `experimentTrackerConnectionId` | the user cannot attach a tracker connection, or the connection is not a verified tracker connection of the workspace or its organization | `experiment-tracker.md`, Problems |
 | `no_capable_pool` (422) | no reachable active pool runs training at the size in `details` | shrink the compute config to a pool's `capabilities`, pin a pool, or `compute-setup` |
 | `target_not_verified` (422) | the target is not `verified` | `compute-setup` |
 | `budget_exceeded` (422) | the estimate, or the whole cap when there is none, is above the template's `maxGpuHours` | lower `steps`, set a tighter `maxRuntimeS`, or raise `maxGpuHours` |
@@ -269,11 +275,11 @@ Run outputs are the files the trainer wrote to its output directory, listed when
 | Step | CLI |
 | --- | --- |
 | Pools | `rfabric compute-pool ls -f status=active` |
-| Create the template | `rfabric launch-template create --slug <slug> --data @template.json [--code-version <commit>]` |
+| Create the template | `rfabric launch-template create --slug <slug> --data @template.json [--code-version <commit>] [--experiment-tracker-connection <connection id>]` |
 | Preview | `rfabric training run <template slug or id> --preview --experiment <experiment-id> [--dataset-version <id>]` |
-| Launch | `rfabric training run <template slug or id> --experiment <experiment-id> [--dataset-version <id>] [--config-overrides 'steps: 5000'] [--compute-overrides 'gpuCount: 1'] [--image <repository>@sha256:<digest> --code-version <commit>] [--base-model <id>] [--tag <tag>] [--idempotency-key <key>] [--wait]`; each override flag takes a JSON or YAML object, inline, `@file` or `-` for stdin; it prints the run and `App: <the run's page>`, and `--idempotency-key` keys only the launch |
+| Launch | `rfabric training run <template slug or id> --experiment <experiment-id> [--dataset-version <id>] [--config-overrides 'steps: 5000'] [--compute-overrides 'gpuCount: 1'] [--image <repository>@sha256:<digest> --code-version <commit>] [--base-model <id>] [--tag <tag>] [--experiment-tracker-connection <connection id> \| --no-experiment-tracker-connection] [--idempotency-key <key>] [--wait]`; each override flag takes a JSON or YAML object, inline, `@file` or `-` for stdin; it prints the run and `App: <the run's page>`, and `--idempotency-key` keys only the launch |
 | A training entry of rfabric.yaml | `rfabric init --train ...`, `rfabric check`, `rfabric run training <name> [--again]` (`rfabric-yaml.md`) |
-| Follow | `rfabric training-run wait <run-id>`, `rfabric training-run get <run-id>` (also prints `metricSummaries` and `ingestionLimits`); a wait exits 0 completed, 40 cancelled, 50 failed, 60 when `--wait-timeout` ran out (the run goes on) |
+| Follow | `rfabric training-run wait <run-id>`, `rfabric training-run get <run-id>` (also prints `trackerRunUrl` when the run has one, `metricSummaries` and `ingestionLimits`); a wait exits 0 completed, 40 cancelled, 50 failed, 60 when `--wait-timeout` ran out (the run goes on) |
 | Metrics | `rfabric training-run chart-metrics <run-id> --tier overview [--series <name>]` |
 | Trainer output, machine load | `rfabric compute-attempt ls -f computeTaskId=<task-id>`, `rfabric compute-attempt logs <attempt-id> --tail 200`, `rfabric compute-attempt system-metrics <attempt-id> [--node <n>] [--tier chart]` |
 | Checkpoints | `rfabric checkpoint ls -f trainingRunId=<run-id>`, `rfabric checkpoint download <checkpoint-id> <dir>` |

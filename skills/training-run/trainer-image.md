@@ -12,7 +12,7 @@ A trainer image is any container image that contains the training command, pinne
 | Trainer image | the user's training code and its framework | the user |
 | Trainer library `rfabric-trainer` (Python module `rfabric_trainer`) | run config, datasets, progress and metrics, checkpoint requests, outputs | rFabric; the user's build installs it into the trainer image. Optional: a training command may speak the trainer protocol itself |
 
-The trainer container gets no credentials, no worker token and no access to the cloud metadata endpoint; it has internet access. Data, sim assets and base weights reach it at launch, read-only: none of them belongs in the image. The directories the trainer writes to (checkpoint, output and cache) belong to the user the trainer container runs as, the image's `USER`. In a multi-node run every node pulls the trainer image itself, and the nodes share the worker's network.
+The trainer container gets no credentials, no worker token and no access to the cloud metadata endpoint; it has internet access. The one exception: node 0 of a run with a tracker attachment gets the Weights & Biases settings and API key (`experiment-tracker.md`). Data, sim assets and base weights reach it at launch, read-only: none of them belongs in the image. The directories the trainer writes to (checkpoint, output and cache) belong to the user the trainer container runs as, the image's `USER`. In a multi-node run every node pulls the trainer image itself, and the nodes share the worker's network.
 
 ## Check the trainer against the library
 
