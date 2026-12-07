@@ -1,14 +1,15 @@
 # Amazon S3: the grant on the AWS side
 
-Read this for steps 2 and 3 of `storage-connection` when the bucket is in Amazon S3. Three ways in; the decision is in `SKILL.md`. Values in `<angle brackets>` come from `provider-credentials.setup-token` (`cloud` `aws`, `purpose` `storage`) unless a line says otherwise.
+Read this for steps 2 and 3 of `storage-connection` when the bucket is in Amazon S3. Four ways in; the decision is in `SKILL.md`. Values in `<angle brackets>` come from `provider-credentials.setup-token` (`cloud` `aws`, `purpose` `storage`) unless a line says otherwise.
 
-One AWS account needs one grant. Before starting, make sure no `active` storage credential already has a `principal` in this account: if one does, reuse it.
+One AWS account needs one read grant (A, B or C). Before starting, make sure no `active` storage credential already has a `principal` in this account: if one does, reuse it. A new data storage bucket (D) always gets its own grant.
 
 | Path | Who does it on the AWS side | What it creates there | Undo |
 | --- | --- | --- | --- |
 | A. Quick-create stack | someone who may create CloudFormation stacks and IAM roles | one IAM role (in one stack) | delete the stack |
 | B. Role by hand | someone who may create IAM roles | one IAM role with one inline policy | delete the policy and the role |
 | C. Access keys | someone who may create IAM users | one IAM user with one access key | delete the key and the user |
+| D. New data storage bucket | someone who may create CloudFormation stacks, S3 buckets and IAM roles | one S3 bucket and one IAM role (in one stack) | delete the stack; the bucket stays |
 
 ## A. IAM role from the quick-create stack (recommended)
 
@@ -101,7 +102,7 @@ Permissions policy, read only on one bucket:
 }
 ```
 
-- **Write access** (a connected compute target, or writing files through the connection): add `s3:PutObject` to the `RfabricReadObjects` statement. Add `s3:DeleteObject` only when the user wants to move or delete files through rFabric.
+- **Write access** (`writable` `true`: data storage, a connected compute target, or writing files through the connection): add `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` and `s3:ListMultipartUploadParts` to the `RfabricReadObjects` statement, and `s3:ListBucketMultipartUploads` to `RfabricReadBucket`. Verification reports the connection writable only with all of them. A bucket encrypted with a KMS key also needs `kms:Encrypt`, `kms:Decrypt` and `kms:GenerateDataKey` on that key.
 - **More buckets**: list each bucket's two ARNs in the `Resource` of the second and third statement.
 - **Without the discovery statement** the role still works: step 4 then cannot list buckets (`discoveryDenied`) and you ask for the bucket name.
 - **Changing the policy later** (adding write access to an existing role): the `put-role-policy` line runs again with the changed policy.json, by you or the user as above; then you call `storage-connections.verify`.
@@ -133,3 +134,46 @@ Then I: find the credential and connect the bucket.
 - Give the user the policy of B (without the trust policy).
 - Afterwards find the credential with `workspaces-provider-credentials.list`: `cloud` `aws`, `authMethod` `accessKey`, `status` `active`. There is no grant probe for keys: the connection's verification in step 5 is the proof.
 - The user can register the key from their own terminal instead of the app, so the key stays out of this conversation: `jq -n --arg id "$AWS_ACCESS_KEY_ID" --arg secret "$AWS_SECRET_ACCESS_KEY" '{ownerScope: "organization", organizationId: "<org id>", name: "<name>", cloud: "aws", purpose: "storage", authMethod: "accessKey", accessKeyId: $id, secretAccessKey: $secret}' | rfabric provider-credential create --data -`
+
+## D. New data storage bucket
+
+For a bucket that holds a workspace's results (Use a bucket as data storage, in `SKILL.md`). The stack creates the bucket and one role that reaches only that bucket, only under its folder. Ask the user for:
+
+| Input | Setup token field | Default |
+| --- | --- | --- |
+| Bucket name, not yet taken in S3 | `bucket` | none: ask |
+| Folder rFabric writes under | `prefix`, ending with `/` | `rfabric/`; empty is the bucket root |
+| KMS key ARN (`arn:aws:kms:<region>:<account>:key/<id>`, not an alias ARN), in the bucket's region | `encryptionKey` | none: Amazon S3 managed keys |
+| Region of the bucket | none: the link's region | the residency pin's `cloudRegion` when the workspace has one (`data-governance`), else the region their compute runs in |
+
+The link opens the console in us-east-1, and the stack creates the bucket in the region it runs in. For another region, replace both `us-east-1` in `<aws.quickCreateUrl>` with that region before handing the link over.
+
+```text
+Your turn - AWS console, one page, a few minutes
+Who: someone who may create CloudFormation stacks, S3 buckets and IAM roles in the AWS account that should own the bucket.
+     If that is not you, forward this whole block: it holds no secret.
+Why: rFabric writes the workspace's results to a bucket in your account through a role, so no access key leaves AWS.
+
+1. Sign in to that AWS account, then open: <aws.quickCreateUrl>
+2. The page "Quick create stack" opens in region <region> with the stack name rFabric-Data-Storage-<first 8 characters of externalId>
+   and prefilled parameters: External ID, IAM role name, rFabric AWS account ID, rFabric app origins,
+   Bucket name, Key prefix, KMS key ARN (optional). Change none of them.
+3. Tick the acknowledgement that AWS CloudFormation might create IAM resources with custom names.
+4. Choose "Create stack" and wait until the stack status is CREATE_COMPLETE.
+
+Creates: the S3 bucket <bucket> (public access blocked, encrypted, a cross-origin rule for the rFabric app,
+         a rule that removes unfinished uploads after 7 days) and one IAM role, <aws.roleName>.
+Lets rFabric: list, read, write and delete objects in <bucket> under <prefix>, and upload in parts.
+              Nothing outside that folder, no other bucket.
+Only rFabric's AWS account <aws.rfabricAccountId> can use the role, and only with the External ID <externalId>.
+Undo: delete the stack (CloudFormation, the region it ran in). Access ends at once; the bucket and its data stay, yours to delete.
+
+Bring back: the 12-digit AWS account ID the stack was created in.
+Then I: check that rFabric can use the role, register it and connect the bucket.
+```
+
+Probe (`provider-credentials.probe-grant`): the body of A plus `"roleName": "<aws.roleName>"`; without it the probe looks for the read-only role of A. Register as in A, with `principal` the role ARN the probe returned.
+
+Then step 5 of `SKILL.md` with `bucket` and `prefix` as given to the setup token and `region` the stack's region; skip step 4. Verification should end `verified` with `writable` `true` and every write probe passed.
+
+When the probe answers `invalid_external_id`, or a later session no longer holds the setup token: ask the user for "External ID" on the stack's Parameters tab and "IAM role name" there too, then probe and register with those values.

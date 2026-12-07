@@ -30,7 +30,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 4 | Connected account: grant, check, discover, connect | grant: user in the cloud console (AWS stack); agent with a shell, otherwise user, for the Google Cloud script. Then agent | `provider-credentials.setup-token`, `provider-credentials.probe-grant`, `provider-credentials.create`, `provider-credentials.compute-resources`, `compute-targets.connect` | the stack or script; then probe every 3 seconds, up to 90 seconds |
 | 5 | Make the workspace use the target | agent | `workspaces-settings.replace` | none |
 | 6 | Set the compute quota | user decides, agent | `workspaces.compute-quota-usage`, `workspaces-settings.get-effective`, `workspaces-settings.replace` | none |
-| 7 | Follow work | agent | `compute-tasks.list`, `compute-attempts.list`, `compute-attempts.logs` | none |
+| 7 | Follow work | agent | `compute-tasks.list`, `compute-attempts.list`, `compute-attempts.logs`, `compute-attempts.outputs-download-url` | none |
 
 The user often arrives with one need. Go straight to its section; each is usable on its own:
 
@@ -46,7 +46,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 ## Before you start
 
 - **Permissions**: reading needs `compute:read` (every member); targets, pools, workers, machines, compute credentials and the compute settings need `compute:administer` (built-in roles `operator`, `admin`, `owner`); recording and approving qualifications needs `compute:qualify` (`admin`, `owner`). `introspect.whoami` lists them under `permissions`. A container registry credential needs organization role `owner` or `admin` in the scope it is created for.
-- **Needs**: a workspace (`workspace-setup`). A connected target also needs a verified storage connection to a bucket in the same cloud account, with write access (`storage-connection`: the hand-built role on AWS, an object write role on Google Cloud), and on the cloud side a person who may create the stack or run the script: ask who that is before step 4. Its machines start rFabric's handler images, which the user's cloud may pull only after rFabric grants that AWS account or Google Cloud worker service account access to them: an rFabric operator step at onboarding, so ask the rFabric contact before step 4 (the cloud file says what to send).
+- **Needs**: a workspace (`workspace-setup`). A connected target also needs a verified storage connection to a bucket in the same cloud account with `writable` `true` (`storage-connection`: write access on AWS or Google Cloud), and on the cloud side a person who may create the stack or run the script: ask who that is before step 4. Its machines start rFabric's handler images, which the user's cloud may pull only after rFabric grants that AWS account or Google Cloud worker service account access to them: an rFabric operator step at onboarding, so ask the rFabric contact before step 4 (the cloud file says what to send).
 - **Ask the user**:
 
 | Input | Why | How to find it or default |
@@ -141,12 +141,15 @@ Every piece of work is an Operation (`op_...`) with one or more tasks. From an O
 | --- | --- | --- |
 | which tasks it has and where they stand | `compute-tasks.list` with `query` `{"operationId"}` | `status` (`blocked`, `claimable`, `running`, `succeeded`, `failed`, `cancelled`), `classification`, `progress`, `computePoolId`, `attemptCount` |
 | why a task waits | `compute-tasks.get` | `claimable` with no attempt: no machine has claimed it yet (capacity is starting, or the pool is at `maxCapacity`); `blocked`: it waits for the tasks in `dependsOn` |
-| each try | `compute-attempts.list` with `query` `{"computeTaskId"}` | `status` (`claimed`, `running`, `committed`, `expired`, `cancelled`), `classification`, `error`, `executionProvenance`, `usage` |
+| each try | `compute-attempts.list` with `query` `{"computeTaskId"}` | `status` (`claimed`, `running`, `committed`, `expired`, `cancelled`), `classification`, `error`, `executionProvenance`, `usage`, `storageConnectionId` |
 | the log | `compute-attempts.logs` with `query` `{"tail": 200}` | `lines[]`; `source` `none` means the attempt has no log yet; 503 means the log cannot be read right now |
+| one output's bytes | `compute-attempts.outputs-download-url` with `query` `{"path": "outputs/<file>"}`, the path as the attempt's committed manifest lists it | `url`, a signed download valid until `expiresAt`; 404 `output_not_found`: the attempt committed no such output; 409 `attempt_storage_unavailable`: a self-hosted attempt, its files are on that host |
 | the machines of a pool | `compute-machines.list` with `query` `{"computePoolId"}` | `state` (`requested`, `pending`, `running`, `succeeded`, `failed`, `cancelled`, `lost`), `instanceType`, `spot` |
 | what it used | `compute-reservations.list` with `query` `{"operationId"}` | `estimateGpuSeconds`, `actualGpuSeconds`, `estimateCostMicros`, `actualCostMicros`, `status` (`reserved`, `settled`, `released`) |
 
 `classification` says how a task or attempt ended: `succeeded`; `product_failure` (the user's code or model failed); `invalid` (bad input); `timeout`; `infra_error` and `preempted` (rFabric retries these); `cancelled`. Report `product_failure` and `invalid` as the user's to fix, with the log tail.
+
+Where an attempt keeps its files, `storageConnectionId` says: `null` is rFabric storage; otherwise the workspace's data storage when one is set (`storage-connection`, Use a bucket as data storage), else the storage connection of a connected target. A self-hosted attempt keeps them on its host. A workspace whose data storage cannot be written gets no attempt: the task ends `failed` with `classification` `infra_error` and a finding `data_storage_unavailable` in `findings` (`compute-tasks.get`), whose message names the `reason`.
 
 ## Container registry access
 
@@ -232,6 +235,7 @@ The rotated credential is a secret shown once: say before the call that it will 
 | 422 `pool_not_qualified` at a launch | a gating evaluation was placed on a pool configuration without an `approved`, `passed` qualification | Qualify a pool for gating evaluations |
 | 422 on `compute-targets.connect`, the message says the pool does not provide the host Docker socket | a connected AWS pool whose job definitions do not mount the Docker socket was given training or simulation | the user updates the stack, then discover and connect again (`connected-aws.md`, Discover and connect) |
 | attempt log shows an image that cannot be pulled | the image is not where that pool and task type can pull it, or its container registry was revoked or narrowed since the launch | the table in Container registry access: move the image, restore the container registry, or run the task on a pool that can pull it |
+| task `failed`, `infra_error`, finding `data_storage_unavailable`; or 409 `data_storage_unavailable` at a launch | the workspace's data storage cannot be written now; `reason` is `revoked`, `not_verified`, `read_only`, `degraded` or `region_mismatch` | `storage-connection`: fix the connection, or set the workspace back to rFabric storage; then start the work again |
 
 ## Done when
 
@@ -258,6 +262,6 @@ The rotated credential is a secret shown once: say before the call that it will 
 | Grant | `rfabric provider-credential setup-token --cloud aws --purpose compute --region <region>`, then `rfabric provider-credential probe-grant` with the same flags plus `--external-id` and `--account-id` |
 | Discover and connect | `rfabric provider-credential compute-resources <credential-id> --region <region>`, `rfabric compute-target connect --name <name> --credential <credential-id> --region <region> --storage-connection <connection-id> --pool <key>` |
 | Verify | `rfabric compute-target verify <target-id>` |
-| Logs | `rfabric compute-attempt logs <attempt-id>` |
+| Logs, outputs | `rfabric compute-attempt logs <attempt-id>`, `rfabric compute-attempt outputs download <attempt-id> --path <path> [--dest <file>]` |
 | Workers | `rfabric compute-worker ls`, `rfabric compute-worker update <worker-id> --field status=draining`, `rfabric compute-worker rotate-credential <worker-id>`, `rfabric compute-worker revoke <worker-id>` |
 | Qualify | `rfabric compute-qualification create --data @qualification.json`, `rfabric compute-qualification approve <qualification-id>` |

@@ -5,7 +5,7 @@ Read this for step 4 of `compute-setup` when the user's machines should run in t
 Before the grant, have ready:
 
 - the region (an AWS region such as `eu-west-2`); a grant covers one region;
-- a verified storage connection to an S3 bucket in the same account, with write access (`storage-connection`, the hand-built role with `s3:PutObject`): the target keeps task inputs, outputs, checkpoints and logs there, and rFabric signs the workers' transfers with that connection's grant;
+- a verified storage connection to an S3 bucket in the same account with `writable` `true` (`storage-connection`, write access on the hand-built role): the target keeps task inputs, outputs, checkpoints and logs there, unless the workspace has a data storage of its own, which wins; rFabric signs the workers' transfers with that connection's grant;
 - a VPC in that region with private subnets that reach the internet through a NAT gateway: the stack asks for them and creates no network of its own;
 - pull access to rFabric's handler images for this AWS account: every job starts one, and the account may pull them only after rFabric grants it, an rFabric operator step at onboarding. Send your rFabric contact the 12-digit AWS account ID before you start; until the grant, jobs fail at the image pull. Running rFabric's own enrichment methods on these machines needs a second grant of the same kind: ask for it too.
 

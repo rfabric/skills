@@ -6,7 +6,7 @@ Before the grant, have ready:
 
 - the region (a Google Cloud region such as `europe-west4`); a grant covers one region;
 - the project id;
-- a verified storage connection to a bucket of the same project, with write access (`storage-connection`): the target keeps task inputs, outputs, checkpoints and logs there, and rFabric signs the workers' transfers with that connection's grant. The compute script grants no bucket access of its own;
+- a verified storage connection to a bucket of the same project with `writable` `true` (`storage-connection`): the target keeps task inputs, outputs, checkpoints and logs there, unless the workspace has a data storage of its own, which wins; rFabric signs the workers' transfers with that connection's grant. The compute script grants no bucket access of its own;
 - pull access to rFabric's handler images for the project's worker service account: every job starts one. rFabric serves Google Cloud targets the handler images from its own Artifact Registry repository and grants that service account read access there, an rFabric operator step at onboarding. Tell your rFabric contact the project id before you start; the account is rfabric-worker@<project id>.iam.gserviceaccount.com, which the script creates. Until the grant, jobs fail at the image pull.
 
 ## Run the compute script
