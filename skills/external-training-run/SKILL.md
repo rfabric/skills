@@ -1,7 +1,7 @@
 ---
 name: external-training-run
 description: >-
-  A training run that ran outside rFabric, recorded as a TrainingRun with its status, metrics, logs, media, run outputs and verified checkpoint bytes, ready to evaluate or promote. Use when asked to record, track, report or import a run trained locally, on a cluster or by a vendor, to import finished runs from an experiment tracker, to register or upload a checkpoint, to upload rollout videos, plots or result files of such a run, to raise an alert from it, to find out why a checkpoint is not verified, or to export a run's reproducibility record. Not for training on rFabric compute - that is `training-run`.
+  A training run that ran outside rFabric, recorded as a TrainingRun with its status, metrics, logs, media, run outputs and verified checkpoint bytes, ready to evaluate or promote. Use when asked to record, track, report or import a run trained locally, on a cluster or by a vendor, to import finished runs or a whole Weights & Biases project, to register or upload a checkpoint, to upload rollout videos, plots or result files of such a run, to raise an alert from it, to find out why a checkpoint is not verified, or to export a run's reproducibility record. Not for training on rFabric compute - that is `training-run`.
 ---
 
 # Record a run trained outside rFabric
@@ -27,6 +27,8 @@ Order matters in two places: metrics and logs are refused once the run is closed
 
 A Python trainer can do steps 1 to 3 and 8 by itself with `TrainingHarness` of the SDK `rfabric-sdk` (`log_media`, `register_output`, `alert`): then you only read what arrives.
 
+The SDK writes nothing to an experiment tracker. A run recorded here reaches Weights & Biases (W&B) through a mirror rule with training runs and checkpoints, which copies its config, metric history, summary, logs and checkpoints once it is reported (`training-run`, its experiment tracker file, steps 6 to 8).
+
 ## Before you start
 
 - **Permissions**:
@@ -34,6 +36,7 @@ A Python trainer can do steps 1 to 3 and 8 by itself with `TrainingHarness` of t
 | To | Permission | Built-in roles |
 | --- | --- | --- |
 | create or import a run | `training:launch` | member, operator, admin, owner |
+| import a W&B project | `training:launch`, `integration:read` and write access to the workspace | member, operator, admin, owner |
 | report status, metrics, logs; upload checkpoint bytes | `training:report` | member, operator, admin, owner |
 | register a Checkpoint | `training:checkpoint` | operator, admin, owner |
 | read and export | `training:read` | member, operator, admin, owner |
@@ -54,7 +57,8 @@ A Python trainer can do steps 1 to 3 and 8 by itself with `TrainingHarness` of t
 | Option | Choose when | Consequence |
 | --- | --- | --- |
 | Create the run and report (recommended) | the run is about to start, is running, or its timings, logs and checkpoints matter | a status history with real start and end times, progress, stale detection |
-| Import finished rows ("Import finished runs" below) | many finished runs come from a tracker and their metrics are enough | one call; each run lands `completed` or `failed` with the import time as start and end, without logs; metrics cannot be added afterwards |
+| Import finished rows ("Import finished runs" below) | many finished runs come from a tracker and their metrics are enough | up to 100 runs per call; each run lands `completed` or `failed` with its real start and end, its summary metrics and its metric history, without logs; importing the same row again updates its run |
+| Import a W&B project ("Import a W&B project" below) | the runs are in a W&B project and a tracker connection reaches it | rFabric reads the project itself: every finished run with its full history, its checkpoints as references to where W&B points; no rows to build; importing again updates the runs |
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
@@ -166,22 +170,41 @@ Both kinds of file go up like a checkpoint file (step 5): the create call opens 
 
 ## Import finished runs
 
-`training-runs.import` with `workspaceId` and `rows`, each:
+`training-runs.import` with `workspaceId`, `sourceTracker` (`wandb` for runs read from Weights & Biases, `generic` for any other source) and `rows` (1 to 100), each:
 
 ```json
 {
-  "sourceId": "tracker-run-8841",
+  "sourceId": "acme-robotics/pick-place/3k9x2m1q",
   "experimentName": "ACT chunk size",
   "name": "chunk-20",
   "status": "completed",
   "config": { "chunkSize": 20, "steps": 20000 },
-  "metrics": [{ "series": "val_loss", "step": 20000, "value": 0.033, "observedAt": "2026-03-02T10:15:00Z" }]
+  "startedAt": "2026-03-02T08:00:00Z",
+  "completedAt": "2026-03-02T10:15:00Z",
+  "metrics": { "val_loss": 0.033 },
+  "metricPoints": [{ "series": "val_loss", "step": 20000, "value": 0.033, "observedAt": "2026-03-02T10:15:00Z" }],
+  "tags": ["imported"]
 }
 ```
 
-- `status` is `completed` or `failed`. The Experiment is found by its exact name in the workspace, and created when there is none: tell the user which ones the import will create.
-- Make every `sourceId` unique to its tracker and project, for example `<tracker>/<project>/<run id>`. A row whose `sourceId` was imported before is skipped without a word, so repeating an import is safe. The result is `imported` (runs created) and `errors` (`sourceId`, `error`), one per failed row; the other rows still import.
-- Verify with `training-runs.list` (query `experimentId`). Checkpoints of an imported run follow steps 4 to 6.
+- Required: `sourceId`, `experimentName`, `status` (`completed` or `failed`), `config`, `startedAt` and `completedAt` (not before `startedAt`). Optional: `name` (the `sourceId` when left out), `metrics` (the run's summary values), `metricPoints` (`series`, `step`, `value`, `observedAt`; at most 50,000 across the call), `tags`. Any other key is refused. From W&B: the run's config is `config`, its summary is `metrics`, and each history row gives one point per numeric key, with `_step` as `step` and `_timestamp` (Unix seconds) as `observedAt` in ISO 8601.
+- The Experiment is found by its exact name in the workspace, and created when there is none: tell the user which ones the import will create.
+- A run is keyed by the workspace, `sourceTracker` and `sourceId`: make every `sourceId` unique to its tracker and project, for example `<entity>/<project>/<run id>`. A row imported before updates its run: every field comes from the row again (a missing `metrics`, `tags` or `name` clears or resets it, and a new `experimentName` moves the run), and points the run already holds (same `series` and `step`) keep their first value. Say so before importing over earlier runs.
+- The result is `imported` (runs created), `updated` (runs updated) and `errors` (`sourceId`, `error`), one per failed row: a failed row writes nothing, and the other rows are kept. A body that fails validation writes nothing at all (Problems).
+- Optional: `project` in the body (kept on each run as `importProvenance` `project`), and per row `checkpoints` (at most 1,000, each `step`, `storageRef` and optional `epoch`, `contentHash`, `metrics`): registered as external Checkpoints whose bytes stay where `storageRef` points; a repeat updates them by `storageRef`.
+- Verify with `training-runs.list` (query `experimentId`) and `training-runs.chart-metrics`. Checkpoints of an imported run follow steps 4 to 6.
+
+## Import a W&B project
+
+1. A `verified` tracker connection that reaches the workspace: `training-run`, its experiment tracker file, steps 1 and 2. It reads the projects of its `entity` only.
+2. `integration-connections.projects` with `pathParameters` `id` (the connection) and query `workspaceId` lists the project names. Ask which one.
+3. Before the import, say what it does: every finished run of the project becomes a TrainingRun of the workspace. Its W&B group names the Experiment (the project name for a run without a group), created when missing; name, config and tags come along, the summary becomes `metrics`, the full history becomes metric points; finished runs land `completed`; failed, crashed and killed runs land `failed`; runs still going are skipped. Each version of the run's `model` artifacts becomes a Checkpoint with a `storageRef` (the object in the user's own storage, else the W&B address), whose bytes rFabric never copies; a version without `step` in its metadata is skipped. A run imported before, by the W&B run id as `sourceId`, is updated: every field from W&B again.
+4. `integration-connections.import` with `pathParameters` `id` and body `workspaceId`, `project` answers 202 with an Operation. Follow `operations.get`: `subject` the project, `progress` `current` of `total` runs, and `progressDetails` `failedRuns`, each run not imported as `key` (the W&B run id, or `<run id>/<artifact name>:v<version>` for a checkpoint) and `reason` (`Run not finished`, `Checkpoint step missing`, or the refused row's message). It ends `succeeded` with `result` `imported`, `updated`, `failed`, or `failed` with `error` (`code`, `message` and the counts so far) when the connection was disabled, egress was refused or W&B stopped answering. Runs written before a failure stay; `operations.cancel` stops it the same way. An import again continues where runs are missing and updates the rest.
+5. Report the counts and every run not imported, with its reason. Imported runs carry `trackerRunUrl`, their W&B page.
+
+In the app: Integrations > Experiment tracking > Weights & Biases > the connection > Imports > Import project (Into workspace, W&B project, Start import). Each import is a row: the project, the workspace, its progress in runs, then its counts and each run not imported with its reason.
+
+A W&B project import keys each run by its W&B run id. To bring the same project in through rows as well, use the bare run id as `sourceId`, or each run lands twice.
 
 ## Problems
 
@@ -192,6 +215,10 @@ Both kinds of file go up like a checkpoint file (step 5): the create call opens 
 | `CONFLICT` (409), `reason` `idempotency_conflict` in `details` | a `reportId` or `batchId` was reused with other content | send it under a fresh id |
 | `CONFLICT` (409), `reason` `run_terminal` in `details` | metrics or logs sent to a closed run, or a run output more than 1 hour after it closed | nothing to do; next time send them before step 3 |
 | `VALIDATION_ERROR` (422) with `offendingIndexes` in `details` | metric points with a value that is not a finite number | drop or fix those points and resend under another `batchId` |
+| `VALIDATION_ERROR` (422) on `training-runs.import`, `details.issues[].path` | the named field is wrong: `rows.<i>.completedAt` before `startedAt`, `rows` over 100 or over 50,000 `metricPoints`, a missing or unknown key; nothing was written | fix the rows, or split them into more calls |
+| `connection_not_active` (409), `details` `status` | the tracker connection is not `verified`; nothing was imported | verify it (`training-run`, its experiment tracker file); a disabled or revoked connection cannot be verified: connect again |
+| `tracker_unavailable` (503) on `integration-connections.projects` | W&B did not answer, or answered 429 or 5xx | try again in a moment |
+| `egress_refused` (403), `details.governingRule` | the organization's allowlist or the workspace's residency rules refuse the connection's host; nothing was called | `data-governance`, step 7 |
 | `training_run_metric_rate_exceeded` (429) | the batch would take the run over its metric points per minute; nothing of it was stored | wait the `Retry-After` seconds, then resend the same batch with the same `batchId` |
 | `training_run_series_limit_exceeded` (422), `series` in `details` | the batch adds series beyond the run's series limit | send points of existing series only; tell the user which new series were refused |
 | `training_run_value_too_large` (422), `index` in `details` | one log line or status `metrics` entry is over the value size limit | shorten it and resend under another id |
@@ -215,12 +242,14 @@ Both kinds of file go up like a checkpoint file (step 5): the create call opens 
 - [ ] `checkpoints.get` shows `storageState` `verified` and a `contentHash`.
 - [ ] `checkpoints.download-url` lists every uploaded file.
 - [ ] The final report names the run, the Checkpoint, its `contentHash`, and where the exported record was saved if the user asked for one.
+- [ ] A W&B project import: `operations.get` shows `succeeded`, and the user heard `imported`, `updated`, `failed` and each run not imported.
 
 ## Next
 
 - `model-release`: promote the verified Checkpoint to a Model.
 - `evaluation-job`: evaluate the Checkpoint or the Model.
 - `experiment`: compare this run with the others of its Experiment.
+- `training-run`, its experiment tracker file: a mirror rule that copies the recorded runs and checkpoints into W&B.
 
 ## The rfabric CLI
 
@@ -236,6 +265,8 @@ Both kinds of file go up like a checkpoint file (step 5): the create call opens 
 | Download | `rfabric checkpoint download <checkpoint-id> <dir>` |
 | Reproducibility record | `rfabric training-run reproducibility-export <run-id>` |
 | Full export | `rfabric api get /api/training-runs/<run-id>/export` |
-| Import finished runs | `rfabric training-orchestration import-tracker --rows @rows.json` |
+| Import finished runs | `rfabric training-run import --source-tracker <wandb or generic> --rows @rows.json [--workspace <workspace slug or id>]`; prints how many runs were imported and updated, and each failed row |
+| Projects of a tracker connection | `rfabric integration-connection projects <connection id> [--workspace <workspace slug or id>]` |
+| Import a W&B project | `rfabric integration-connection import <connection id> --project <project> [--workspace <workspace slug or id>] [--wait] [--timeout 30m]`; with `--wait` it prints `imported`, `updated`, `failed` and under `failed runs:` one line per run not imported, `<key>: <reason>`; exits 0 started or succeeded, 8 the wait timed out, 9 failed or cancelled, 6 on `connection_not_active` (with the verify command as hint); without `--wait`: `rfabric operation follow <operation id>` |
 
 `rfabric checkpoint upload` hashes every file, uploads, resumes after an interruption and waits for `verified`: one command replaces steps 5 and 6. Prefer it for a checkpoint of many files: the user approves one command instead of several calls per file. With a shell, run it yourself after the user approves; without one, hand it over as a "Your turn" block.

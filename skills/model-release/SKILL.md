@@ -163,6 +163,8 @@ To turn a candidate down instead: `models.archive` with a `reason`. It is final 
 
 `models.versions` lists every version of the name with its status; `models.transitions` shows who approved, when, the reason and the superseded versions. Report the model id, version, status, and which versions were deprecated.
 
+**In Weights & Biases.** When a mirror rule with record kind `registry` covers the workspace, each status change copies the version into the W&B Registry collection named after the model, with its version, status and channels as aliases, the model card as description and its lineage attached (`training-run`, its experiment tracker file, steps 6 and 7). `mirror-records.list` with query `entityId` the model id gives the copy's `status`, `lastError` and `trackerUrl` (the W&B version page); the model page shows the same under Tracker mirror, with "Model version in tracker". A failed copy never blocks or changes the model.
+
 ## After approval
 
 | Goal | Call | What the user must know |

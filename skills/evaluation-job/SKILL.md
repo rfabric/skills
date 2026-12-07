@@ -197,6 +197,7 @@ Runs that do not move:
 | Test results for a CI system | `evaluation-reports.junit` with the job's `reportId` |
 | Every report of the job | `evaluation-jobs.reports`, one by id with `evaluation-reports.get` |
 | The same runs judged by another published version of the protocol | `evaluation-reports.reevaluate` with that version's `protocolId` |
+| The job in Weights & Biases | none to call: a mirror rule with record kind `evaluation` copies each `completed` job and each later report version as a W&B run with the report, a table of the runs and the report document (`training-run`, its experiment tracker file). `mirror-records.list` with query `entityId` the job id gives the copy's `status`, `lastError` and `trackerUrl`; the evaluation page shows it under Tracker mirror |
 
 The exports return the document itself, not a link: save it to a file for the user and say where. A re-evaluation repeats no run: it builds a report with the next `reportVersion` and leaves the original unchanged.
 
