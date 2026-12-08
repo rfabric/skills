@@ -1,12 +1,12 @@
 ---
 name: artifact-build
 description: >-
-  A ready Artifact - one Model packaged with its inference image and weights, verified by digest, that simulation and robots can run - and optionally an artifact release published to an artifact channel. Use when asked to package, build or register a model, policy or controller image, upload weights, fix a build that failed validation, create a release with hardware variants, publish to a channel, promote (copy) an artifact to another workspace, or revoke or diff an artifact. Not for approving the model (`model-release`) or rolling it out (`deployment-rollout`).
+  A ready Artifact - one Model packaged with its policy image and weights, verified by digest, that simulation and robots can run - and optionally an artifact release published to an artifact channel. Use when asked to package, build or register a model, policy or controller image, upload weights, fix a build that failed validation, create a release with hardware variants, publish to a channel, promote (copy) an artifact to another workspace, or revoke or diff an artifact. Not for approving the model (`model-release`) or rolling it out (`deployment-rollout`).
 ---
 
 # Artifact build
 
-The user ends up with an **Artifact** (`art_...`): the deployable package of one Model, described by a manifest of layers, each with a role, a SHA-256 digest and a size. A model release Artifact has an `inference_server` layer (a container image pinned by digest, which stays in the user's registry) and usually a `weights` layer (the model files, stored by rFabric). An **ArtifactBuild** (`abld_...`) is the resumable upload that produces it. An **ArtifactRelease** (`arel_...`) is a named, versioned set of Artifacts, one variant per hardware selector; an **ArtifactChannel** (`achn_...`), called artifact channel here, is a stable name such as "production" that points at the currently published release.
+The user ends up with an **Artifact** (`art_...`): the deployable package of one Model, described by a manifest of layers, each with a role, a SHA-256 digest and a size. A model release Artifact has an `inference_server` layer (the policy image: a container image pinned by digest, which stays in the user's registry) and usually a `weights` layer (the model files, stored by rFabric). An **ArtifactBuild** (`abld_...`) is the resumable upload that produces it. An **ArtifactRelease** (`arel_...`) is a named, versioned set of Artifacts, one variant per hardware selector; an **ArtifactChannel** (`achn_...`), called artifact channel here, is a stable name such as "production" that points at the currently published release.
 
 Artifact statuses: `building` -> `validating` -> `ready` or `failed`; a `ready` one can become `revoked`.
 
@@ -19,7 +19,7 @@ Main path: the image is registered with the `rfabric` CLI. With a shell you run 
 | # | Step | Who | Operations | Wait |
 | --- | --- | --- | --- | --- |
 | 1 | Check the model and the packaging rule | agent | `models.get`, `workspaces-settings.get-effective` | - |
-| 2 | Build, push and register the image and weights | agent with a shell; otherwise user, in a terminal with Docker, or CI | - | the image build, the upload, validation |
+| 2 | Build, push and register the image and weights | agent with a shell; otherwise user, in a terminal with Docker, or CI | `platform-images.list` | the image build, the upload, validation |
 | 3 | Confirm the Artifact | agent | `artifacts.get`, `fleets.deployable-artifacts` | - |
 | 4 | Optional: release with variants, publish to an artifact channel | agent | `artifact-releases.create`, `artifact-releases.variants`, `artifact-channels.publish` | - |
 
@@ -39,6 +39,7 @@ Without the CLI's register command, the agent does the registration through oper
 | Registry and repository to push to | the `inference_server` layer names it | theirs; they need push rights |
 | Weights directory, or none | the `weights` layer | the trained policy's files; none when the image contains the weights |
 | Platform the image runs on | the build platform, recorded as `targetAssumptions.architecture` | `amd64` or `arm64`: what the robots or the simulation pool run |
+| Their policy code | the image holds it | a Python package with a `Policy` class; `rfabric init --starter policy` writes one (`rfabric-basics`, Images the user builds) |
 
 ## Decisions
 
@@ -64,10 +65,10 @@ When the model is not approved yet:
 
 ### 2. Build, push and register
 
-rFabric does not build images. It records the image by digest, and the machine that runs it pulls it from the registry. Fill the block in with the user's registry, the platform and the model id.
+rFabric does not build images. It records the image by digest, and the machine that runs it pulls it from the registry. The policy image is built `FROM` the platform policy image `rfabric-policy` (`rfabric-basics`, Images the user builds): `platform-images.list` with `query` `{"kind": "policy"}` gives its reference as `imageDigest`. Fill the block in with that reference, the user's registry, the platform and the model id.
 
-- With a shell, run actions 2 to 6 yourself after the user approves: Docker pushes with the user's registry login, and the `rfabric` CLI registers with the user's sign-in. Action 5 is needed only when `rfabric auth status` shows no sign-in.
-- A missing registry sign-in (action 1) stays with the user: `docker login` asks for a password, which must not enter the conversation.
+- With a shell, run actions 1 and 3 to 7 yourself after the user approves: Docker pulls the platform image through the `rfabric` credential helper and pushes with the user's registry login, and the `rfabric` CLI registers with the user's sign-in. Action 1 is needed only when `rfabric auth status` shows no sign-in.
+- A missing registry sign-in (action 2) stays with the user: `docker login` asks for a password, which must not enter the conversation.
 - Without a shell, hand the whole block over.
 
 ```text
@@ -75,21 +76,23 @@ Your turn - your terminal with Docker, in the directory of your Dockerfile (or t
 Why: the Artifact pins your image by digest, so what is evaluated is exactly what ships.
 Who: someone who may push to <registry>/<repository> and holds build on artifact in rFabric (owner, admin or operator).
 
-1. Sign in to the registry, if it is private:
-   docker login <registry>
-2. Build for the machines that will run it, and push:
-   docker build --platform linux/<amd64|arm64> -t <registry>/<repository>:<tag> .
-   docker push <registry>/<repository>:<tag>
-3. Read the digest the registry gave it (line "Digest:"):
-   docker buildx imagetools inspect <registry>/<repository>:<tag>
-4. Put the model files the image loads into one directory, laid out as the image reads them under /rfabric/weights.
-5. Install the rfabric CLI and sign in, if you have not:
+1. Install the rfabric CLI and sign in, if you have not:
    curl -fsSL https://get.rfabric.io/cli.sh | sh
    rfabric auth login
-6. Register (use the digest of step 3; leave --weights out when the image contains its weights):
+2. Sign in to your registry, if it is private:
+   docker login <registry>
+3. Let Docker pull rFabric's platform images (once per machine):
+   rfabric auth configure-docker
+4. Build for the machines that will run it, and push:
+   docker build --platform linux/<amd64|arm64> --build-arg RFABRIC_POLICY_IMAGE=<platform policy image> -t <registry>/<repository>:<tag> .
+   docker push <registry>/<repository>:<tag>
+5. Read the digest the registry gave it (line "Digest:"):
+   docker buildx imagetools inspect <registry>/<repository>:<tag>
+6. Put the model files the image loads into one directory, laid out as the image reads them under /rfabric/weights.
+7. Register (use the digest of step 5; leave --weights out when the image contains its weights):
    rfabric artifact-build register <registry>/<repository>@sha256:<64 hex> --weights <directory> --model <model id> --timeout 30m
 
-Creates: the image in your registry, and in rFabric an Artifact of model <name> <version> with a copy of the weights. The image itself stays in your registry: keep it there as long as the Artifact is used.
+Creates: the image in your registry, the Docker credential helper docker-credential-rfabric on your machine, and in rFabric an Artifact of model <name> <version> with a copy of the weights. The image itself stays in your registry: keep it there as long as the Artifact is used.
 Undo: an Artifact that is ready cannot be deleted, only revoked. Deleting the image is yours to do in the registry.
 Bring back: the artifact id the last command prints (art_...), or its exact error message.
 Then I: read the Artifact and confirm it is ready.
@@ -98,12 +101,25 @@ Then I: read the Artifact and confirm it is ready.
 - The command waits for validation up to `--timeout`. Run again, it finds the same Artifact and uploads nothing.
 - Always pass `--model`: without it the CLI registers under a model named after the repository.
 - A reference without a registry host is read from the local Docker engine, and only machines that already hold the image can run it.
+- A pull of the platform policy image refused with `denied` or `unauthorized`: Docker has no rFabric sign-in. Run `rfabric auth status`, set a workspace when none is configured (`rfabric config set workspace <workspace>`: the helper signs in for it), then action 3 again.
+
+The Dockerfile, beside the user's Python package (its pyproject.toml registers the `Policy` class under the entry point group `rfabric_policy.policies`):
+
+```dockerfile
+ARG RFABRIC_POLICY_IMAGE
+FROM ${RFABRIC_POLICY_IMAGE}
+COPY --chown=10001:10001 . /home/rfabric/<package>
+RUN pip install --no-cache-dir /home/rfabric/<package> && rfabric-policy describe
+```
+
+The last line fails the build when the policy does not load, and prints the image declaration rFabric reads (`kind` `policy`: the `policies` and the `transport`). The platform policy image runs as user `10001` and its default command is `rfabric-policy serve`.
 
 What the image must do:
 
 - Hold code and libraries. Read the weights from `/rfabric/weights`: rFabric mounts the `weights` layer there read-only for a simulation run and for a remote inference source, and `rfabricd` points that path at the active version on a robot. An image may contain its weights instead; then there is no `weights` layer.
-- To run as the candidate of a simulation suite, answer the mission commands the simulator's adapter profile declares (`readiness`, `start`, `status`, `cancel`, each printing one JSON object): `simulator-setup`.
-- To serve a robot from rFabric compute as well (`remote-inference`), build on the `rfabric-candidate` library: register a `Policy` under the entry point group `rfabric_candidate.policies` and run `rfabric-candidate serve` as the image command. The same image then serves a simulator step by step and a robot in real time, and implements the mission commands.
+- To run as the candidate of a simulation suite, answer the mission commands the adapter profile declares (`readiness`, `start`, `status`, `cancel`, each printing one JSON object): `rfabric-policy` implements them for the registered `Policy` (`simulation-setup`).
+- To serve a robot from rFabric compute as well (`remote-inference`), keep the default command `rfabric-policy serve`. The same image then serves a simulation step by step and a robot in real time, and implements the mission commands.
+- An image not built on the platform policy image may still be packaged; it then answers the mission commands itself, and serves a robot from rFabric compute only when it runs `rfabric-policy serve` (install it on another base from the wheels in `/opt/rfabric/wheels` of the platform policy image).
 
 Verify: `artifacts.get` with the artifact id the register command printed.
 
@@ -253,6 +269,8 @@ Tell the user each layer's size before sending and report each layer as it compl
 
 | Step | CLI |
 | --- | --- |
+| A policy repository | `rfabric init --starter policy` |
+| Platform policy image, Docker sign-in | `rfabric platform-image ls --kind policy` (`imageDigest`), `rfabric auth configure-docker` |
 | Register in one command | `rfabric artifact-build register <repository>@sha256:<digest> [--weights <dir or file>] --model <model-id> [--source-ref <ref>] --timeout 30m`; prints the artifact id |
 | Allow packaging before approval | `rfabric settings set artifact.preApprovalPackaging=true --scope-type workspace --scope-id <workspace-id>` |
 | Open a build | `rfabric artifact-build create --data @<file>` |

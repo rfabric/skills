@@ -70,7 +70,7 @@ Evaluations kept in the user's repository are entries of its rfabric.yaml: read 
 | Field | Options | Consequence |
 | --- | --- | --- |
 | `executionMode` | `real_robot`, `manual`, `replay`, `simulation` | `real_robot`: each run serves the subject Artifact's `inference_server` image from rFabric compute to a target robot (`remote-inference`), and a person grades the run (`evaluation-grading`); `evaluation-job` can instead launch it by hand. `manual`: a person runs each rollout on a physical robot and records it (`evaluation-grading`); `replay` scores recorded episodes of a dataset version on compute; `simulation` launches only through a suite (`simulation-suite`) and needs `seeds` in `rolloutPlan` |
-| `gradingMode` | `scripted`, `human`, `simulator_oracle`, `hybrid` | `scripted` grades from the recorded state with the criteria expressions (for a by-hand run: from the facts the person reports); `simulator_oracle` grades in simulation; `human` parks every run until a person grades it (`evaluation-grading`); `hybrid` accepts both |
+| `gradingMode` | `scripted`, `human`, `simulation_oracle`, `hybrid` | `scripted` grades from the recorded state with the criteria expressions (for a by-hand run: from the facts the person reports); `simulation_oracle` grades in simulation; `human` parks every run until a person grades it (`evaluation-grading`); `hybrid` accepts both |
 | `protocolType` | one of ten, `smoke` to `deployment_acceptance` | `deployment_acceptance` is the gating type: a rollout's start gate asks for its passing report by default, and that report can approve a pending deployment (`deployment-rollout`); `smoke` and `regression` evidence expires under the retention budget |
 | `resultVisibility` | `workspace` (default), `restricted` | `restricted`: only holders of `evaluationDefinition:publish` read runs, evidence and scores; everyone else sees the conclusion only |
 | `reviewPolicy` | `blind`, `redundancy`, `redundancySamplePct`, `disagreementTolerance`, `agingThresholdHours` | human grading only: hide the subject from graders, ask several graders per run, send disagreements to an adjudicator |
@@ -161,7 +161,7 @@ Criteria predicates, stage conditions, scenario constraints and metric expressio
 ```
 
 - Each result has `valid`, `errorStage` (`parse`, `roots` or `evaluate`), `error`, `value` and `verdict`. Show the user one line per expression.
-- `state` has no fixed shape: it is what a run records (the facts a person reports for a by-hand run, what the replay or the simulator writes otherwise). Ask the user for a real example, or test against a recorded run: send `runId` and no `context` (`runState` only).
+- `state` has no fixed shape: it is what a run records (the facts a person reports for a by-hand run, what the replay or the simulation writes otherwise). Ask the user for a real example, or test against a recorded run: send `runId` and no `context` (`runState` only).
 - A predicate that reads a path the run did not record counts as not satisfied. Guard optional fields with `has(...)`. A metric follows its `missingValuePolicy`.
 - Wrap counts in `double()` before dividing. Limits: 4096 characters, comprehensions nested 4 deep.
 - The same checks run when a definition is saved: a syntax error or an unknown root is refused with 422 and the position.

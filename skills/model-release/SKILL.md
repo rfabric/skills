@@ -216,7 +216,7 @@ Only when the user asks to change what approval requires. A change affects every
 
 ## Next
 
-- `artifact-build`: package the approved model with its inference image so simulation and robots can run it.
+- `artifact-build`: package the approved model with its policy image so simulation and robots can run it.
 - `deployment-rollout`: roll the Artifact out to robots in stages.
 - `evaluation-job`: more evidence, or a comparison against the deployed version.
 - `policy-automation`: gate promotions of Models and Artifacts out of a workspace.

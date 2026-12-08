@@ -33,13 +33,13 @@ Ask your agent in your own words; it picks the skill. The stages follow the loop
 | Prepare data | [`dataset-version`](skills/dataset-version/SKILL.md) | Freeze an immutable, training-ready dataset version and manage it |
 | Prepare data | [`dataset-export`](skills/dataset-export/SKILL.md) | Export a dataset or episodes as a checksummed bundle |
 | Simulate | [`sim-asset-build`](skills/sim-asset-build/SKILL.md) | Build simulation assets for a robot from a prompt: plan, review, build, qualify or rebuild, publish; add the robot model a build needs |
-| Simulate | [`simulator-setup`](skills/simulator-setup/SKILL.md) | Make a simulator runnable: adapter profile, simulator image, sim assets |
+| Simulate | [`simulation-setup`](skills/simulation-setup/SKILL.md) | Make a simulation runnable: adapter profile, platform simulation image or your own simulation image, sim assets |
 | Simulate | [`simulation-suite`](skills/simulation-suite/SKILL.md) | Define scenarios and a suite, run a candidate against a baseline in simulation |
 | Train | [`training-run`](skills/training-run/SKILL.md) | Train a policy on rFabric compute from a launch template, kept in rFabric or as files in your repository; log it to Weights & Biases, or mirror runs, checkpoints, evaluations and models there; follow its metrics, machine load and media, retry or continue it, take its checkpoint and outputs |
 | Train | [`experiment`](skills/experiment/SKILL.md) | Group runs around a hypothesis, launch follow-ups, run parameter sweeps, compare, conclude |
 | Train | [`external-training-run`](skills/external-training-run/SKILL.md) | Record a run trained elsewhere: status, metrics, logs, media, run outputs, checkpoint upload; import finished runs or a whole Weights & Biases project |
 | Package | [`model-release`](skills/model-release/SKILL.md) | Promote a checkpoint to a model and take it through approval |
-| Package | [`artifact-build`](skills/artifact-build/SKILL.md) | Package a model with its inference image as a deployable artifact |
+| Package | [`artifact-build`](skills/artifact-build/SKILL.md) | Package a model with its policy image as a deployable artifact |
 | Evaluate | [`evaluation-definitions`](skills/evaluation-definitions/SKILL.md) | Metrics, criteria, scenarios and protocols: author, test, publish |
 | Evaluate | [`evaluation-job`](skills/evaluation-job/SKILL.md) | Evaluate a model or artifact; read the report, compare, reproduce |
 | Evaluate | [`evaluation-grading`](skills/evaluation-grading/SKILL.md) | Execute runs by hand at the robot and grade runs in the review queue |
@@ -133,6 +133,10 @@ Every workflow skill has the same sections in the same order, so an agent and a 
 
 Name an operation only by its `operationId` in an inline code span: `` `sim-asset-builds.create` ``. The tests treat every inline code span shaped like an operationId (lowercase kebab-case words joined by dots, such as `sim-assets.versions-qualify`), in `SKILL.md` and its supporting files, as one and fail when the MCP catalog has no such operation, so a misspelled operationId cannot pass as plain text. Write other dotted names so they do not take that shape: field names in camelCase as the API spells them (`previews.thumbnailUrl`), or in words (the previews `error`). A name that keeps the shape but is no operation, such as a permission, goes in [`tests/not-operation-ids.txt`](tests/not-operation-ids.txt); the tests fail when a name there is an operation. The name of a supporting file is no operation. Code blocks are not checked.
 
+### rfabric.yaml examples
+
+Fence an rfabric.yaml example with the info string `yaml rfabric.yaml`. The tests check every such block against the JSON Schema of rfabric.yaml (sections, keys, and values the schema enumerates, such as `graded`), and fail when another YAML block holds a section of rfabric.yaml, so no example escapes the check.
+
 ## Tests
 
 Node.js 22 or later, no packages:
@@ -150,6 +154,16 @@ RFABRIC_OPERATION_IDS=<file> node --test
 ```
 
 With neither source set the catalog test fails; it never skips.
+
+The rfabric.yaml examples are checked against the JSON Schema the deployment of `RFABRIC_MCP_URL` serves (`/api/definition-directories/schema.json`, public), or the file `RFABRIC_FILE_SCHEMA` names; with neither set those two tests are skipped and say why.
+
+The `rfabric` commands the skills name (in code spans and code blocks) are checked against the CLI binary `RFABRIC_CLI` names, through each command's `--help`, which reads no configuration and calls no API: every command and subcommand must exist. Without `RFABRIC_CLI` that test is skipped and says why.
+
+Every error code a skill names with its HTTP status (`` `build_tag_superseded` (409) ``) is checked against the error-code catalog the deployment of `RFABRIC_MCP_URL` serves (`/api/contract/error-codes`, with `RFABRIC_MCP_TOKEN`), or the file `RFABRIC_ERROR_CODES` names (the contract export `docs/conformance/error-codes.json` of a platform checkout): the code must be there with that status. `tests/uncatalogued-error-codes.txt` lists codes the API answers without cataloguing them. With neither source set those tests are skipped and say why.
+
+A pointer from one skill to a part of another, `` (`compute-setup`, Container registry access) `` or `` (`training-run`, step 4) ``, must name a heading, a bold label or a line label of that skill, or a numbered step of its `SKILL.md`. This test needs no deployment.
+
+Every enum value a skill gives a field, inline (`` `executionTargetType` `robot` or `fleet` ``) or in a table row (`` | `gradingMode` | `scripted`, `human` | ``), must be a value of that field in the API's OpenAPI document: the file `RFABRIC_OPENAPI` names, else the document the deployment of `RFABRIC_MCP_URL` serves at `/docs/swagger.json` (local and dev deployments). Only fields that are a string enum wherever the document declares them are checked. With neither source set the test is skipped and says why.
 
 Where the skills name an operation, by operationId or by resource (every operationId that starts with it):
 

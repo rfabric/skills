@@ -1,6 +1,6 @@
 # Container registry: the grant on the cloud side
 
-Read this for steps 3 and 4 of "Container registry access" in `compute-setup`. It connects an Amazon ECR account or a Google Artifact Registry project so training and simulation runs on rFabric's pools and on connected pools pull the user's trainer, candidate and simulator images straight from it. Connecting it is the only step, for simulation and for training. Values in `<angle brackets>` come from `provider-credentials.setup-token` with `query` `{"cloud": "aws" | "gcp", "purpose": "container_registry"}` (no `region`) unless a line says otherwise. It changes nothing. Call it once and show `externalId` to the user with the block: rFabric keeps none until the credential is registered.
+Read this for steps 3 and 4 of "Container registry access" in `compute-setup`. It connects an Amazon ECR account or a Google Artifact Registry project so training runs, simulation runs and enrichment batches on rFabric's pools and on connected pools pull the user's training, policy, simulation and enrichment images straight from it. Connecting it is the only step, for training, simulation and enrichment. Values in `<angle brackets>` come from `provider-credentials.setup-token` with `query` `{"cloud": "aws" | "gcp", "purpose": "container_registry"}` (no `region`) unless a line says otherwise. It changes nothing. Call it once and show `externalId` to the user with the block: rFabric keeps none until the credential is registered.
 
 One connected registry serves one AWS account or one Google Cloud project. An organization can hold several.
 
@@ -10,7 +10,7 @@ One connected registry serves one AWS account or one Google Cloud project. An or
 Your turn - AWS console, one page
 Who: someone who may create CloudFormation stacks and IAM roles in the AWS account that holds the ECR repositories.
      If that is not you, forward this whole block: it holds no secret.
-Why: rFabric reads your trainer and simulation images before a launch and signs the worker that runs them in to pull them, through a role in your account. No key leaves AWS and no image is copied.
+Why: rFabric reads your training, simulation and enrichment images before they run and signs the worker that runs them in to pull them, through a role in your account. No key leaves AWS and no image is copied.
 
 1. Sign in to the AWS account that holds the images, then open: <aws.quickCreateUrl>
    The page "Quick create stack" opens in region us-east-1 with a stack name starting rFabric-Container-Registry-.
@@ -61,7 +61,7 @@ With a shell where the user's `gcloud` is signed in, save the script and run it 
 Your turn - Google Cloud Shell in the project that holds the images
 Who: a project Owner, or someone who may enable APIs, create workload identity pools and service accounts, and change the project's IAM policy.
      If that is not you, forward this whole block and the script: they hold no secret.
-Why: rFabric reads your trainer and simulation images before a launch and signs the worker that runs them in to pull them, as a service account of your project. No key file, and no image is copied.
+Why: rFabric reads your training, simulation and enrichment images before they run and signs the worker that runs them in to pull them, as a service account of your project. No key file, and no image is copied.
 
 1. Open Cloud Shell in the Google Cloud console.
 2. Save the script I give you as rfabric-registry.sh and run: bash rfabric-registry.sh

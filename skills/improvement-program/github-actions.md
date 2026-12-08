@@ -9,7 +9,7 @@ What the user ends up with: a workflow that builds both images on every push to 
 The agent branches each code change from the commit the parent Artifact is attested with (`attestation.sourceRef`), and GitHub runs the workflow file of the pushed commit. So the workflow must already be in the commit the reference Artifact was built from:
 
 1. Add the workflow (below) on the default branch.
-2. Build the trainer and inference images from that commit or a later one, and register the reference Artifact with that commit as its source (`artifact-build`).
+2. Build the training and policy images from that commit or a later one, and register the reference Artifact with that commit as its source (`artifact-build`).
 3. Create or update the program with that Artifact as `referenceArtifactId`.
 
 The agent cannot remove or edit the workflow later: `.github/**` is always protected.
@@ -31,7 +31,7 @@ gh api repos/<owner>/<repo> --jq .id
   "name": "<repo>-rsi-ci",
   "organizationId": "org_...",
   "workspaceId": "wks_...",
-  "permissions": { "training": ["read", "launch"] },
+  "permissions": { "training": ["read", "launch"], "compute": ["read"] },
   "trusts": [{
     "issuer": "https://token.actions.githubusercontent.com",
     "conditions": { "repository_id": "<repository id>", "ref": "refs/heads/rsi/*" }
@@ -40,7 +40,7 @@ gh api repos/<owner>/<repo> --jq .id
 ```
 
 - The response has `clientSecret` `null` and a `clientId` (`rf_svc_...`): nothing secret appears in the conversation.
-- The credential holds the `training` permission with `read` and `launch` in this Workspace, which is what updating an Experiment requires. It holds nothing for models, artifacts, evaluations or deployments.
+- The credential holds the `training` permission with `read` and `launch` in this Workspace, which is what updating an Experiment requires, and `compute` `read`, which reading the platform images requires. It holds nothing for models, artifacts, evaluations or deployments.
 - The trust admits only identity tokens GitHub issues to this repository's workflow runs on `rsi/` branches. A run on any other branch, or in a fork, is refused.
 
 ## 3. Hand over
@@ -124,19 +124,26 @@ jobs:
           # Fails here, before the build, when the sign-in or the Experiment is wrong.
           rfabric experiment get "$experiment" > /dev/null
 
-          build() {  # build <directory> <image name>, prints <registry>/<name>@sha256:<digest>
+          platform() {  # platform <kind>, prints the platform image of that kind pinned by digest
+            rfabric platform-image ls --kind "$1" --output json | jq -er '.[0].imageDigest'
+          }
+          build() {  # build <directory> <image name> <build argument> <kind>, prints <registry>/<name>@sha256:<digest>
+            base=$(platform "$4") || return 1
             docker buildx build --push --platform linux/amd64 --metadata-file "$2.json" \
-              -t "$REGISTRY/$2:$GITHUB_SHA" "$1" >&2 || return 1
+              --build-arg "$3=$base" -t "$REGISTRY/$2:$GITHUB_SHA" "$1" >&2 || return 1
             echo "$REGISTRY/$2@$(jq -r '."containerimage.digest"' "$2.json")"
           }
 
-          if trainer=$(build trainer my-policy-trainer) && inference=$(build inference my-policy-inference); then
-            jq -n --arg c "$GITHUB_SHA" --arg t "$trainer" --arg i "$inference" \
-              '{attributes: {"rsi.commit": $c, "rsi.trainerImage": $t, "rsi.inferenceImage": $i, "rsi.buildError": null}}' > report.json
+          # configure-docker lets Docker pull the platform images with a short-lived rFabric sign-in.
+          if rfabric auth configure-docker >&2 \
+            && training=$(build training my-robot-training RFABRIC_TRAINING_IMAGE training) \
+            && policy=$(build policy my-robot-policy RFABRIC_POLICY_IMAGE policy); then
+            jq -n --arg c "$GITHUB_SHA" --arg t "$training" --arg p "$policy" \
+              '{attributes: {"rsi.commit": $c, "rsi.trainingImage": $t, "rsi.policyImage": $p, "rsi.buildError": null}}' > report.json
           else
             run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             jq -n --arg c "$GITHUB_SHA" --arg e "image build failed: $run" \
-              '{attributes: {"rsi.commit": $c, "rsi.trainerImage": null, "rsi.inferenceImage": null, "rsi.buildError": $e}}' > report.json
+              '{attributes: {"rsi.commit": $c, "rsi.trainingImage": null, "rsi.policyImage": null, "rsi.buildError": $e}}' > report.json
           fi
 
           # A branch that moved on is reported by its later push.
@@ -150,8 +157,8 @@ jobs:
 Notes for the user's adjustments:
 
 - **Registry**: the example logs in to GitHub's registry; pushing there also needs `packages: write` under `permissions`. For Amazon ECR use `aws-actions/configure-aws-credentials` with a role that trusts GitHub's identity tokens, then `aws-actions/amazon-ecr-login`. Whichever registry: the program's compute pools must be able to pull from it. On rFabric's pools and connected pools an image in Amazon ECR or Google Artifact Registry is pulled through a connected container registry, and an image on any other registry host, GitHub's included, must be publicly readable (`compute-setup`, Container registry access).
-- **Build directories**: `trainer` and `inference` are the directories holding each Dockerfile. The trainer image is the one the program's LaunchTemplate runs: any container image that contains the training command, not built from an rFabric image (`training-run`, step 2). The inference image is the one the reference Artifact was registered with.
-- **rFabric libraries**: a Dockerfile that installs a private rFabric Python package (`rfabric-trainer` in the trainer image, `rfabric-candidate` in the inference image) reads the BuildKit secret `github_token`, a GitHub token that reads those packages. Add `--secret id=github_token,env=RFABRIC_PACKAGES_TOKEN` to the `docker buildx build` line and `RFABRIC_PACKAGES_TOKEN: ${{ secrets.RFABRIC_PACKAGES_TOKEN }}` to the step's `env`; the user stores the token as the repository secret RFABRIC_PACKAGES_TOKEN. That is then the one secret this setup stores in GitHub: say so in the block. It is used by the image build only and never reaches rFabric.
+- **Build directories**: `training` and `policy` are the directories holding each Dockerfile. The training image is the one the program's LaunchTemplate runs: a container image that contains the training command (`training-run`, step 2). The policy image is the one the reference Artifact was registered with (`artifact-build`).
+- **Platform images**: the training Dockerfile starts `ARG RFABRIC_TRAINING_IMAGE` and `FROM ${RFABRIC_TRAINING_IMAGE}`, the policy Dockerfile `ARG RFABRIC_POLICY_IMAGE` and `FROM ${RFABRIC_POLICY_IMAGE}` (`rfabric-basics`, Images the user builds). The workflow reads each platform image from rFabric and passes it as that build argument; `rfabric auth configure-docker` lets Docker pull it with a short-lived sign-in for the CI credential's Workspace. Nothing of rFabric is installed from Git and no token is stored for it.
 - **Platform**: `linux/amd64` is what the example builds; use the architecture of the compute pools.
 - The CLI targets rFabric production by default and needs only `RFABRIC_CLIENT_ID`.
 
@@ -180,7 +187,7 @@ rFabric cannot read a repository's deploy keys: the user's word is the check her
 
 - `credentials.list-client-trusts` with the `clientId`: one trust with the issuer and both conditions above; `audience` is the value GitHub tokens are issued for (the CLI requests it itself).
 - The run of step 4 in section 3 finished green.
-- Proof of the whole chain comes with the first `code` Experiment: `experiments.get` shows `"rsi.commit"`, `"rsi.trainerImage"` and `"rsi.inferenceImage"` after its branch was pushed.
+- Proof of the whole chain comes with the first `code` Experiment: `experiments.get` shows `"rsi.commit"`, `"rsi.trainingImage"` and `"rsi.policyImage"` after its branch was pushed.
 
 ## Problems
 
@@ -190,5 +197,6 @@ rFabric cannot read a repository's deploy keys: the user's word is the check her
 | Run fails at `rfabric experiment get` with `token_exchange_refused` (CLI exit 5) | auth refused the identity token; the CLI prints auth's explanation, reason code and any next step | use the given reason; compare the relevant claim with `credentials.list-client-trusts`, or check `id-token: write` if the job cannot obtain a token |
 | Run fails at `rfabric experiment get` with not found or forbidden | the credential is scoped to another Workspace, or lacks `training` `read` | `credentials.list-clients`: `workspaceId` and `permissions`; create a new credential when wrong (a credential's scope does not change) |
 | Experiment shows `"rsi.buildError"` | the build or the registry login failed; the value links the run | the user fixes the build; that Experiment concludes `inconclusive` |
-| Images reported, the training launch is refused or the run fails to pull the trainer image | rFabric cannot read the trainer image from its registry | `compute-setup` (Container registry access) |
+| Images reported, the training launch is refused or the run fails to pull the training image | rFabric cannot read the training image from its registry | `compute-setup` (Container registry access) |
+| Experiment shows `"rsi.buildError"`, the log shows a refused pull of `rfabric-training` or `rfabric-policy` | Docker had no rFabric sign-in for the platform image: `rfabric auth configure-docker` failed, or its helper was not on `PATH` | read the step's log for the configure-docker error; the CLI must be installed in a folder on `PATH` the job can write |
 | The agent's push is rejected | the deploy key lacks write access, or a ruleset also covers `rsi/**` | tick "Allow write access"; exclude `rsi/**` from the ruleset's target branches |

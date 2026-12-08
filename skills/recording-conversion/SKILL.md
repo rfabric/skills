@@ -282,7 +282,7 @@ Joint names that differ need a JointMapping (`jmap_...`). Each entry repeats the
 - `episode-search`: inspect the converted Episodes and their streams.
 - `enrichment` and `annotation-project`: add descriptions, tags and labels.
 - `dataset-curation` and `dataset-version`: select Episodes and freeze them for training.
-- `dataset-export`: download the Episodes as a checksummed bundle for an external trainer or a partner.
+- `dataset-export`: download the Episodes as a checksummed bundle for training elsewhere or a partner.
 
 ## The rfabric CLI
 

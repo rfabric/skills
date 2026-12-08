@@ -31,7 +31,7 @@ jobs:
 
 A default branch other than `main` goes under `branches:`. The file calls rFabric's reusable workflow at job level, and that is what proves the builds: GitHub names the workflow that defined a job in its identity token, and rFabric gives an identity only to jobs of rFabric's workflow. A job with any other steps gets none, so never add steps to this file; steps of the user's own go in another workflow file (main file, CI jobs of the user's own).
 
-Inside rFabric's workflow, `plan` and `submit` request identity tokens for audience `rfabric` and run no repository code. The `build` job has no rFabric identity. It builds each needed folder and pushes the recipe hash tag with the job's package token. `submit` recomputes each recipe from the commit, compares the reported digests with the registry and submits. Then the workflow ends.
+Inside rFabric's workflow, `plan` and `submit` request identity tokens for audience `rfabric` and run no repository code. The `build` job requests one only for the registry sign-ins of rFabric's distribution registry: to pull the platform images, and to push to rFabric's registry. It builds each needed folder and pushes it with the `buildTag` the plan answers for that build (main file, Decisions, Build tag): with the job's package token to GitHub Container Registry, with that sign-in to rFabric's registry. `submit` recomputes each recipe from the commit, compares the reported digests with the registry and submits each build with its `buildTag`; a 409 `build_tag_superseded` stops it, and the workflow is run again (Build tag). Then the workflow ends.
 
 ## Your turn: install the rFabric GitHub App (step 5)
 
@@ -57,9 +57,9 @@ An organization that limits which actions may run blocks the call of `rfabric/cl
 
 ## Registry
 
-The `repository` field of `registry` is a GitHub Container Registry prefix such as `ghcr.io/<owner>/<repo>`; each build folder is pushed to `<prefix>/<folder>:<recipeHash>`. A package pushed from a private repository starts private; pools without registry access can only pull public images.
+The `repository` field of `registry` is a GitHub Container Registry prefix such as `ghcr.io/<owner>/<repo>`; each build folder is pushed to `<prefix>/<folder>:<buildTag>` (main file, Decisions, Build tag). A package pushed from a private repository starts private; pools without registry access can only pull public images.
 
-The reusable workflow signs in only to GitHub Container Registry; enabling the rFabric builder is not offered on GitHub. See [Registry decisions](SKILL.md#decisions) if the repository also needs to push to another registry.
+The reusable workflow pushes only to GitHub Container Registry, with the job's package token, and to rFabric's registry, with a registry sign-in it requests from rFabric; enabling the rFabric builder is not offered on GitHub. See [Registry decisions](SKILL.md#decisions) if the repository also needs to push to another registry.
 
 ```text
 Your turn - GitHub, package <repo>/<folder>, once after its first push
@@ -74,7 +74,7 @@ Bring back: nothing, tell me when it is public.
 Then I: run the evaluation again (Resume, or a new push).
 ```
 
-An image that must stay private runs on a self-hosted pool signed in to the registry (`compute-setup`).
+An image that must stay private runs on a self-hosted pool whose worker is given access to that registry (`compute-setup`, Private images on a self-hosted pool), or goes to rFabric's registry (main file, Decisions).
 
 ## The first pull request (step 6)
 

@@ -2,7 +2,7 @@
 
 Read this when the user keeps evaluations in their repository's rfabric.yaml, wants an evaluation entry written or changed, wants a proposed change test-run before it is merged, or a definition is refused with `definition_repository_managed`. One `evaluations` entry is the whole fact of what good looks like: it expands into the criteria, the protocol and, in simulation, the scenario, the suite and one advisory cell, all named after the entry. The file's rules, `when`, and how merging publishes are in `ci-integration` (its rfabric.yaml page); `SKILL.md` beside this file explains the entities the entry becomes.
 
-```yaml
+```yaml rfabric.yaml
 evaluations:
   put-away:
     robotModel: carrier
@@ -51,7 +51,7 @@ A new evaluation is five questions; `rfabric init` asks them (flags `--instructi
 | What is unacceptable even once? | `never` |
 | How many cases? | `variables`, `seeds` |
 
-Show the user the case count before writing: the product of the variables' value counts times the seeds. A success the simulator cannot measure is a blocker: say so then.
+Show the user the case count before writing: the product of the variables' value counts times the seeds. A success the simulation cannot measure is a blocker: say so then.
 
 Existing definitions: `definition-directories.export` with `workspaceId` and `evaluation` (a protocol slug) returns that evaluation and its robot model as rfabric.yaml, its embodiment files, and per asset path the sim asset version to fetch the content from. A definition rfabric.yaml cannot state whole is in `omitted` with the reason and stays in the registry.
 
@@ -76,13 +76,13 @@ Without one, `action` `apply` publishes every changed entry in one transaction a
 | Key | Values | Default | Becomes |
 | --- | --- | --- | --- |
 | `where` | `simulation`, `replay` (with `datasets`: the frozen versions whose episodes are replayed), `robot` (with `fleet` and `runs`) | `simulation` | `executionMode` `simulation`, `replay`, `real_robot` |
-| `graded` | `simulator`, `rule` (applies `success` and `never` to recorded values), `person` | `simulator` in simulation; required elsewhere | `gradingMode` `simulator_oracle`, `scripted`, `human` |
+| `graded` | `simulation`, `rule` (applies `success` and `never` to recorded values), `person` | `simulation` in simulation; required elsewhere | `gradingMode` `simulation_oracle`, `scripted`, `human` |
 
 In simulation, `graded: person` with no `success` sends the finished case to `awaiting_review` even at the `within` limit. Follow `evaluation-grading` to record the verdict.
 
 `where: robot` defaults to `when: manual`. Its definition can publish without a grant. Requesting the evaluation needs the connected repository's Robot evaluation grant for the fleet; a missing grant refuses the evaluate step and is shown on the pull request's **On merge** line. An operator at the robot starts each run (`evaluation-grading`). With `graded: person` the result waits for grades.
 
-**What it measures.** `observers` is a map from a name (a letter, then letters, digits or `_`) to one measurement of the default simulator program: `kind` (`distance`, `within`, `contact`, `speed`, `height`, `joint`, `orientation_error`, `path_length`, `effort`) and `reduce` (`min`, `max`, `mean`, `final`, `first_time_s`, `duration_s`, `held_at_end_s`, `count`, `max_force_n`, `integral`), with the points it reads: `between` (two points), `of`, `target`, `joint` and `quantity`, `joints`, `thresholdM`. A point is a body name, three numbers (a world point), `{site: <name>}` or `{body: <name>}`, using the names of the scene's inventory exactly. `success` and `never` are expressions (one, or a list) over the observer names; they become the criteria's goal predicates and safety constraints.
+**What it measures.** `observers` is a map from a name (a letter, then letters, digits or `_`) to one measurement of the default simulation program: `kind` (`distance`, `within`, `contact`, `speed`, `height`, `joint`, `orientation_error`, `path_length`, `effort`) and `reduce` (`min`, `max`, `mean`, `final`, `first_time_s`, `duration_s`, `held_at_end_s`, `count`, `max_force_n`, `integral`), with the points it reads: `between` (two points), `of`, `target`, `joint` and `quantity`, `joints`, `thresholdM`. A point is a body name, three numbers (a world point), `{site: <name>}` or `{body: <name>}`, using the names of the scene's inventory exactly. `success` and `never` are expressions (one, or a list) over the observer names; they become the criteria's goal predicates and safety constraints.
 
 **How many cases.** `variables` is a grid: each name with its values; every combination runs with every seed. `seeds`: a count (`20`, seeds 1 to 20), a list (`[1, 5, 9]`) or a range (`101-110`). To test generalization, use seeds the policy was not trained on.
 
@@ -90,14 +90,14 @@ In simulation, `graded: person` with no `success` sends the finished case to `aw
 
 | Key | Clock | Becomes | Left out |
 | --- | --- | --- | --- |
-| `within: 30s` | the simulator's: how long the robot has in each case | `limits.missionSimS` | required in simulation |
+| `within: 30s` | the simulation's: how long the robot has in each case | `limits.missionSimS` | required in simulation |
 | `limit: 20m`, or `limit: {total: 20m, case: 5m}` | real time: the whole evaluation, and each case | the job's wall deadline; `limits.wallS` | the budget of what started it (the pull request budget); each case 10 times `within` |
 
-A stalled simulator uses real time without advancing its own clock, so `within` is never the cost cap.
+A stalled simulation uses real time without advancing its own clock, so `within` is never the cost cap.
 
 **Gates.** One sentence each: `success rate >= 90%`, `success rate lower bound >= 80%`, `mean <observer> <= <value>`, `p95 <observer> <= <value>`, `no worse than baseline by 5%`. A mean or p95 gate adds an EvaluationMetric for that observer. `gating: true` makes the protocol a release gate (`protocolType` `deployment_acceptance`); otherwise it is `capability`.
 
-**Other keys.** `objects` (scene objects as `./` paths), `simulator` (a `simulators` entry or a simulator published in the workspace; one that brings its own world needs no `scene`), `when`.
+**Other keys.** `objects` (scene objects as `./` paths), `simulation` (a `simulation` entry, or an adapter profile published in the workspace by its slug, `slug` for one version; one that brings its own world needs no `scene`), `when`.
 
 ## Who owns an entry
 
@@ -109,7 +109,7 @@ The problem codes of rfabric.yaml are in `ci-integration` (its rfabric.yaml page
 
 | Signal | What it means | Do |
 | --- | --- | --- |
-| `scene_required` | a simulation evaluation without `scene`, `within` or `robotModel` | add them, or name a `simulator` that brings its own world |
+| `scene_required` | a simulation evaluation without `scene`, `within` or `robotModel` | add them, or name a `simulation` that brings its own world |
 | `name_unknown` | `success`, `never` or a gate names an observer the entry does not define | define the observer, or correct the name |
 | `gate_form_unknown` | a gate is not one of the forms | use a form of Gates |
 | `test_run_selection_empty` | no simulation evaluation matches `evaluations` or `changedOnly` | widen the selection; replay and robot evaluations have no test run |

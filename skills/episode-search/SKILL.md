@@ -194,7 +194,7 @@ To keep a question: `saved-lineage-queries.create` (`workspaceId`, `name`, `root
 - `enrichment`: add descriptions, detections, embeddings or transcripts so search has more to match.
 - `annotation-project`: have people label the episodes this search found (its scope takes the same query).
 - `dataset-curation`: turn the query into a curated dataset.
-- `dataset-export`: export the episodes for an external trainer.
+- `dataset-export`: export the episodes for training elsewhere.
 
 ## The rfabric CLI
 

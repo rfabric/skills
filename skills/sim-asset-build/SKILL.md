@@ -1,7 +1,7 @@
 ---
 name: sim-asset-build
 description: >-
-  Simulation assets for a robot - objects and an assembled OpenUSD or MJCF scene, built by rFabric from a prompt or authored locally by the agent, validated, qualified for evaluation and published. Use when asked to build, generate, author, write or plan a simulation environment, scene, course or objects for a robot, to review or edit a build's plan, to review, reject, rebuild, qualify or publish its outputs, or to continue a build that failed or ran out of budget. Also adds the robot model a build needs. Not for registering a simulator or scenes that already exist as files: `simulator-setup`.
+  Simulation assets for a robot - objects and an assembled OpenUSD or MJCF scene, built by rFabric from a prompt or authored locally by the agent, validated, qualified for evaluation and published. Use when asked to build, generate, author, write or plan a simulation environment, scene, course or objects for a robot, to review or edit a build's plan, to review, reject, rebuild, qualify or publish its outputs, or to continue a build that failed or ran out of budget. Also adds the robot model a build needs. Not for setting up simulation or scenes that already exist as files: `simulation-setup`.
 ---
 
 # Sim asset build
@@ -66,7 +66,7 @@ Other operations: `sim-asset-builds.list` lists builds, `sim-asset-builds.update
 | Input | Why | How to find it or default |
 | --- | --- | --- |
 | Prompt | what to build | the user's words; ask for sizes, counts and materials they care about |
-| Target formats | which simulator the assets are for | `mjcf` for MuJoCo, `openusd` for Isaac Sim; the formats their robot model exists in |
+| Target formats | which engine the assets are for | `mjcf` for MuJoCo, `openusd` for Isaac Sim; the formats their robot model exists in |
 | Robot | the build is laid out around it | list `robot_description` assets of the workspace; ask when more than one fits |
 | Budget | hard limits on model tokens, images and compute hours | propose values and say they are hard limits; the user confirms |
 | Reference images | optional, up to 8, to show what the scene should look like | PNG, JPEG or WebP files of at most 10 MiB each that the user names |
@@ -137,7 +137,7 @@ Each revision (`revisions[]`) runs as one Operation (`operationId`). A `failed` 
 
 - `layout`: `extentM` (floor, metres), the `route` waypoints, `clearances`, and each `placements[]` entry (`position` in metres, `rotation` in degrees, z up).
 - `items[]`: `key`, `label`, `quantity`, `dimensions` (`assumed: true` means estimated: point these out), `source` (`generate`, or `library` with `repository`, `commit`, `path`).
-- `parameters[]`: the scene parameters scenarios and trainers will randomize.
+- `parameters[]`: the scene parameters scenarios and training will randomize.
 - `assumptions` and `sources`: what the planner guessed and what it read.
 - `conceptImage`: the SHA-256 of the concept image. `sim-asset-builds.contents` with that hash returns a `downloadUrl`; give the user the link so they can look at it.
 
@@ -198,7 +198,7 @@ Done when: `sim-asset-builds.get` shows `completed`. The build reaches it by its
 
 A qualified output is still a `draft`: a scenario can pin it, and a training launch can stage it, only once it is `published`.
 
-Before the call, tell the user: a published version is immutable and can no longer be rejected; retiring it later is a deprecation (`simulator-setup`).
+Before the call, tell the user: a published version is immutable and can no longer be rejected; retiring it later is a deprecation (`simulation-setup`).
 
 `sim-assets.versions-publish` with each accepted version id, dependencies first: the item versions, then the scene.
 
@@ -223,7 +223,7 @@ Done when: `sim-asset-builds.outputs` shows every accepted version `published`.
 | `sim_asset_build_not_budget_exhausted` (409) on resume | only a `budget_exhausted` build resumes | read its status; rerun a failed or cancelled build from a step with `sim-asset-builds.revisions` |
 | `sim_asset_build_not_cancellable` (409) | the build is already `completed`, `failed` or `cancelled` | nothing to cancel |
 | `asset_qualification_insufficient` (422) | `details.requiredLevel` `interaction_eval`: dependencies are not qualified; `perception_eval`: the version itself is not at `perception_eval` | qualify `details.assetVersionIds` first; or wait while validation or previews settle (step 4), and rebuild the version from its `buildStepKey` after a `fail` check, `visual_preview` or a previews `error` |
-| `CONFLICT` (409) on reject | the output is no longer a `draft` | a published version is retired by deprecation: `simulator-setup` |
+| `CONFLICT` (409) on reject | the output is no longer a `draft` | a published version is retired by deprecation: `simulation-setup` |
 | `asset_dependency_unpublished` (422) on publish | a dependency is still a `draft`, or was rejected (ids in `details`) | publish the dependencies first; a scene that depends on a rejected item needs a rebuild from its `assemble:<format>` step |
 | `VALIDATION_ERROR` (422) | an argument is malformed | fix the argument named in `details` |
 
@@ -237,7 +237,7 @@ Done when: `sim-asset-builds.outputs` shows every accepted version `published`.
 
 ## Next
 
-- `simulator-setup`: make the simulator that loads these assets runnable in the workspace.
+- `simulation-setup`: make the simulation that loads these assets runnable in the workspace.
 - `simulation-suite`: define scenarios on the scene and run a policy against them.
 - `training-run`: stage the scene and the robot in a reinforcement learning launch.
 

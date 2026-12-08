@@ -87,7 +87,7 @@ Then I: check that no run awaits execution, and read the report.
   | `human` | the outcome; values for the metrics a person records; the verdict answers (step 3) | the run is `awaiting_review`; the person who watched grades it at once (step 4) |
   | `scripted` | the outcome and `state`: the facts the criteria expressions read | rFabric computes the verdict from `state`; the stated outcome is kept as a claim only |
   | `hybrid` | either of the above | with `state`: scored; without: `awaiting_review` |
-  | `simulator_oracle`, `learned_evaluator` | - | cannot be executed by hand (409) |
+  | `simulation_oracle`, `learned_evaluator` | - | cannot be executed by hand (409) |
 
 - Metrics a person records: `evaluation-metrics.get` for each entry of `metricRefs`; keep those whose `source` has `type` `human`, with `name`, `unit` and `valueConstraints`.
 - Facts for `state`: `evaluation-criteria.get`; the `state.<path>` names in `goalPredicates`, `failurePredicates`, `safetyConstraints` and the stage conditions are the questions to ask. Its `stages` and `failureCategories` are the verdict's vocabulary.

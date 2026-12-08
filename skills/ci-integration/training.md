@@ -1,16 +1,16 @@
 # Train and release from Git
 
-Read this when a repository connected with `ci-integration` should train from a protected tag, on new data or on a schedule, or request a deployment from a tag. rFabric runs the whole chain itself: the pipeline builds the trainer and ends; rFabric trains, takes the weights a model names from the best checkpoint, packages and evaluates that model, and, for a release, requests the deployment. The `training` entry itself (build, command, datasets, config, resources, `limit`, `check`) is `training-run`; the file's rules are `rfabric-yaml.md`.
+Read this when a repository connected with `ci-integration` should train from a protected tag, on new data or on a schedule, or request a deployment from a tag. rFabric runs the whole chain itself: the pipeline builds the training image and ends; rFabric trains, takes the weights a policy names from the best checkpoint, packages and evaluates that policy, and, for a release, requests the deployment. The `training` entry itself (build, command, datasets, config, resources, `limit`, `check`) is `training-run`; the file's rules are `rfabric-yaml.md`.
 
-```yaml
-models:
+```yaml rfabric.yaml
+policy:
   put-away:
     build: ./policy
     weights: act              # the best checkpoint of the training act
 training:
   act:
-    build: ./trainer
-    command: python train.py
+    build: ./training
+    command: python /home/rfabric/train.py
     datasets: [put-away-demos]
     config: {steps: 100000, batchSize: 8}
     gpu: 1
@@ -19,7 +19,7 @@ training:
     check: {config: {steps: 200}, gpu: 0, limit: 15m}   # the short run on pull requests
 deployments:
   warehouse-eu:
-    model: put-away
+    policy: put-away
     fleet: warehouse-eu
     requires: [put-away]
     rollout: canary
@@ -39,7 +39,7 @@ deployments:
 
 ## Decisions
 
-**What starts a full training run.** A pull request never does: it builds the trainer and runs `check`, the short run, from the pull request budget.
+**What starts a full training run.** A pull request never does: it builds the training image and runs `check`, the short run, from the pull request budget.
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
@@ -66,23 +66,23 @@ Merging publishes the training (a launch template and an experiment of its name)
 
 ### 4. Push the tag, or Run
 
-The tag must point at a commit of the default branch and uses the entries from each definition directory's latest proven publish. Run from the app (Run, Run again) or `workflow-submissions.create` with `integrationConnectionId`, `workspaceId` and `run` `{"section": "training", "name": "act"}`: rFabric answers the identical finished run (same trainer build, datasets and config) with `reused` true; `again` true starts a new one under a new budget decision. Say which before the call.
+The tag must point at a commit of the default branch and uses the entries from each definition directory's latest proven publish. Run from the app (Run, Run again) or `workflow-submissions.create` with `integrationConnectionId`, `workspaceId` and `run` `{"section": "training", "name": "act"}`: rFabric answers the identical finished run (same training build, datasets and config) with `reused` true; `again` true starts a new one under a new budget decision. Say which before the call.
 
 ### 5. Follow the chain
 
 `workflow-executions.get`: `trainingRuns` (each with `status` and `bestCheckpoint`), `artifacts` (the packaged model), `deployments` and `waiting`. If nothing started, read `refusal` in `inputs`. `workflow-steps.list` with `executionId` shows `build`, `train`, `package`, `evaluate`, `deploy`. Follow the run with `training-run`. Look for the tag's own check (`rFabric (<tag>)` on GitHub).
 
-- **Weights**: a model whose `weights` names the training gets the best checkpoint (or the folder `path` names). With `package`, rFabric runs that command in the model's image, confirms the policy loads from the result with no network, then registers the artifact.
+- **Weights**: a policy whose `weights` names the training gets the best checkpoint (or the folder `path` names). With `package`, rFabric runs that command in the policy image, confirms the policy loads from the result with no network, then registers the artifact for the Model of the policy's name.
 - **A model that is not approved yet** is packaged only when the workspace setting `artifact.preApprovalPackaging` is true (`workspaces-settings.get-effective`); otherwise the packaging fails and names the setting. Turning it on is an owner's or admin's choice for the whole workspace (`artifact-build`).
-- **Missing weights:** if no finished run matches the trainer, packaging and evaluations that need those weights are skipped. A deployment that needs the model fails.
+- **Missing weights:** if no finished run matches the training build, packaging and evaluations that need those weights are skipped. A deployment that needs the policy fails.
 
 ### 6. Resume when partly done
 
-`Training act completed. Evaluation blocked: <cause>.` means the run finished and what follows it failed. Fix the cause (the model's code, `package`, the setting), then `workflow-executions.resume`: completed steps stay, the training run among them; packaging and evaluation run again. Say that it uses compute for those steps only.
+`Training act completed. Evaluation blocked: <cause>.` means the run finished and what follows it failed. Fix the cause (the policy's code, `package`, the setting), then `workflow-executions.resume`: completed steps stay, the training run among them; packaging and evaluation run again. Say that it uses compute for those steps only.
 
 ## Releases from a tag
 
-A `deployments` entry with `when: tag v*` requests a deployment when that protected tag is pushed, under the Deploy grant of the entry's fleet (`repository-grants.create` with `kind` `deploy`, then the environment `rfabric-deployment` protected in the provider). rFabric resolves the model built at the tagged commit, runs each evaluation in `requires` that has not passed on that exact artifact (never one on robots: that waits for an operator), and requests the deployment under the rollout named. The tag is a request, never an approval: a model that is not approved waits for its approval (`waiting` `approves` `model`), then the deployment waits for its own approval and start gates (`deployment-rollout`). Deleting the tag, reverting the commit or removing the entry changes no robot; rollback is an action on the deployment.
+A `deployments` entry with `when: tag v*` requests a deployment when that protected tag is pushed, under the Deploy grant of the entry's fleet (`repository-grants.create` with `kind` `deploy`, then the environment `rfabric-deployment` protected in the provider). rFabric resolves the policy built at the tagged commit, runs each evaluation in `requires` that has not passed on that exact artifact (never one on robots: that waits for an operator), and requests the deployment under the rollout named. The tag is a request, never an approval: a model that is not approved waits for its approval (`waiting` `approves` `model`), then the deployment waits for its own approval and start gates (`deployment-rollout`). Deleting the tag, reverting the commit or removing the entry changes no robot; rollback is an action on the deployment.
 
 A tag starts training or requests a deployment, never both: give training and deployments tag patterns no tag matches together.
 
@@ -100,10 +100,10 @@ When a grant does not admit a trigger, the execution is `failed` with `inputs` `
 | `commit_not_on_default_branch` | the tagged commit is not on the default branch | tag a commit of the default branch |
 | `gpu_budget_exceeded` | the runs may take more GPU hours than the month has left | an owner or admin raises `monthlyGpuHours`, or wait for the next month |
 
-Other stops: `Deployment <name> needs weights from training <training>. No finished run matches this trainer. Run it: rfabric run training <training>` (a release needs a finished run of the current trainer); "the weights do not load in model <name>" (fix the model or `package`, then Resume).
+Other stops: `Deployment <name> needs weights from training <training>. No finished run matches this training build. Run it: rfabric run training <training>` (a release needs a finished run of the current training build); "the weights do not load in policy <name>" (fix the policy or `package`, then Resume).
 
 ## Done when
 
 - [ ] `repository-grants.list` shows Train `enabled` with `monthlyGpuHours`, `tagPattern` and `protection` `protected`.
-- [ ] `workflow-executions.get` of the tag's execution is `completed`, with a training run whose `bestCheckpoint` is set and, for a model, an artifact `ready`.
+- [ ] `workflow-executions.get` of the tag's execution is `completed`, with a training run whose `bestCheckpoint` is set and, for a policy, an artifact `ready`.
 - [ ] The user saw the check on the tag's commit and, for a release, the deployment and who must approve it.

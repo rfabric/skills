@@ -110,7 +110,7 @@ A recipe holds `sources` (1 to 20, in priority order), `size`, `mix`, `duplicate
 | `mix` | `as_they_come` (each source contributes what it took); `equal`; `custom` (each source's `share`, summing to 1; `share` is set exactly when `mix` is `custom`) |
 | `size` | Cap on the total; null for no cap |
 | `duplicates` | `first_source` drops a recording that an earlier source already contributed; `both` keeps it. The same episode is never taken twice |
-| `splits`, `stratifyBy` | Up to 10 named splits, unique names, fractions summing to 1; stratify by `source`, `robot` or both. Trainers read the split named `train` |
+| `splits`, `stratifyBy` | Up to 10 named splits, unique names, fractions summing to 1; stratify by `source`, `robot` or both. Training reads the split named `train` |
 | `keepMatching` | `true`: episodes that settle later and match the queries join by themselves; members and their splits never move. Freezing a version sets it to `false` |
 
 1. `datasets.curate-preview` with `workspaceId` and `recipe` (a POST that writes nothing). Show per source `totalCount` -> `matchedCount` -> `takenCount` -> `episodeCount`, then `duplicateCount`, the `splits` counts, total `duration` (seconds) and the `checks`: `checksumEpisodeCount` (members whose streams all carry checksums; the rest cannot be detected as duplicates) and `missingStreams` (streams that some members lack).
@@ -207,7 +207,7 @@ A selection that draws on several datasets can be frozen only when every source 
 
 - `dataset-version`: freeze the curated dataset or the candidate composition into an immutable DatasetVersion that training runs pin.
 - `annotation-project`: label the selected episodes before freezing.
-- `dataset-export`: download the selected episodes as a bundle for an external trainer (a curated dataset directly; a candidate composition after it is frozen).
+- `dataset-export`: download the selected episodes as a bundle for training elsewhere (a curated dataset directly; a candidate composition after it is frozen).
 
 ## The rfabric CLI
 

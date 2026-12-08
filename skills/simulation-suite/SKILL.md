@@ -1,7 +1,7 @@
 ---
 name: simulation-suite
 description: >-
-  A policy tested in simulation on a defined, reproducible set of cases - published evaluation scenarios, a published SimSuite over evaluation cells, and an evaluation job for a candidate against an optional baseline. Use when asked to define or change a simulation scenario or suite, add a randomization axis, seeds or faults, declare coverage cells, preflight or launch a suite, follow or cancel that job, or clone or deprecate a suite or scenario. Not for reading the report - `evaluation-job`; not for the simulator itself - `simulator-setup`.
+  A policy tested in simulation on a defined, reproducible set of cases - published evaluation scenarios, a published SimSuite over evaluation cells, and an evaluation job for a candidate against an optional baseline. Use when asked to define or change a simulation scenario or suite, add a randomization axis, seeds or faults, declare coverage cells, preflight or launch a suite, follow or cancel that job, or clone or deprecate a suite or scenario. Not for reading the report - `evaluation-job`; not for the simulation itself - `simulation-setup`.
 ---
 
 # Define and run a simulation suite
@@ -51,9 +51,9 @@ This skill launches and follows the job. The report (verdict, failures, exports,
 
 | What | Provided by |
 | --- | --- |
-| A published adapter profile, and published sim asset versions for the world and robot, the robot version (or the world version, when the robot is part of the scene) carrying the embodiment | `simulator-setup`, `sim-asset-build` |
+| A published adapter profile, and published sim asset versions for the world and robot, the robot version (or the world version, when the robot is part of the scene) carrying the embodiment | `simulation-setup`, `sim-asset-build` |
 | A published protocol with `executionMode` `simulation` and seeds in `rolloutPlan` | `evaluation-definitions` |
-| A candidate: for a simulator that runs in a container, an artifact (`art_...`) whose `inference_server` layer names a container image | `artifact-build` |
+| A candidate: for a simulation that runs in a container, an artifact (`art_...`) whose `inference_server` layer names a container image | `artifact-build` |
 | A compute pool that runs simulation attempts; for a gating protocol, an approved qualification of that pool | `compute-setup` |
 
 - **Ask the user**:
@@ -95,7 +95,7 @@ This skill launches and follows the job. The report (verdict, failures, exports,
 
 Read, do not ask:
 
-- Profile: `sim-adapter-profiles.list` with `{"workspaceId": "wks_...", "status": "published"}`. Note its `id`, `capabilities` and the keys of its simulator `faultArgv` (the fault kinds it supports).
+- Profile: `sim-adapter-profiles.list` with `{"workspaceId": "wks_...", "status": "published"}`. Note its `id`, `capabilities` and the keys of its `simulation` `faultArgv` (the fault kinds it supports).
 - Sim asset versions: `sim-assets.versions-list` with `{"workspaceId": "wks_...", "status": "published"}`. For the world note `parameters` (its scene parameters) and `validationResults` `inventory` (the body, joint, site, camera and keyframe names a scenario may use).
 - Protocol: `evaluation-protocols.list` with `{"workspaceId": "wks_...", "status": "published"}`, then `evaluation-protocols.get`: `executionMode` must be `simulation`, `rolloutPlan` `seeds` non-empty. Tell the user the seeds and whether the protocol gates.
 - Cells: `evaluation-cells.list`. Existing scenarios and suites: `evaluation-scenarios.list`, `sim-suites.list`.
@@ -131,7 +131,7 @@ Done when: `evaluation-cells.list` shows each cell the suite will name.
 | `simulation` `assets` | `world`, `robot`, `inputs`: published sim asset version ids of the workspace |
 | `simulation` `assets` `robot` | the robot version whose `embodiment` (control rate, action groups, state components, cameras, sensors) is what the simulated robot offers the candidate; null when the robot is part of the world, whose version then carries it. The embodiment is set on the sim asset version (`sim-assets.create-versions`), only with parts the profile's `capabilities` list |
 | `simulation` `initialState`, `mission` | start pose, instruction, observers (measurements reduced to one value) and end conditions |
-| `simulation` `faults` | `[{ "kind", "atSimS", "durationS", "params" }]`; `kind` must be a key of the profile's simulator `faultArgv` |
+| `simulation` `faults` | `[{ "kind", "atSimS", "durationS", "params" }]`; `kind` must be a key of the profile's `simulation` `faultArgv` |
 | `simulation` `readiness` | the topics and transforms that must be present, and `warmupS`, before the mission starts |
 | `simulation` `limits` | `missionSimS` (simulated seconds from mission start) and `wallS` (wall-clock cap). They size the cost estimate and the runtime cap of every attempt |
 | `simulation` `requiredMetrics` | ground-truth paths every run must report; a run missing one is `invalid` |
@@ -206,7 +206,7 @@ Read the answer to the user:
 | `ok` | whether the launch would be admitted now |
 | `blockers[]` | each `code` and `message`; `isBaseline` true means the baseline side. Fix every one (Problems) |
 | `plan` | `cases`, `runs` (cases x sides), `estimatedWorkerHours`, `gpuHours` (reserved against the workspace's monthly quota), cases per cell, and `uncoveredCellIds`: suite cells no scenario lands on. Null when a blocker stopped the planning |
-| `imageChecks[]` | per `role` (`candidate`, `baseline`, `simulator`): `status` `passed`, or `not_checked` with the `reason` (for example a self-hosted pool pulls with its own registry access) |
+| `imageChecks[]` | per `role` (`candidate`, `baseline`, `simulation`): `status` `passed`, or `not_checked` with the `reason` (for example a self-hosted pool pulls with its own registry access) |
 | `embodimentDifferences[]` | where a subject model's control rate, state or action size, action chunk or cameras differ from the scenario's. Informational: it never blocks, but a mismatch is the usual cause of a candidate that fails every case |
 
 Done when: `ok` is true and the user has seen runs, worker hours and GPU hours.
@@ -226,7 +226,7 @@ Done when: you hold the job id.
 - `evaluation-jobs.progress`: `status`, `runsByStatus` (`pending`, `running`, `completed`, `failed`, `aborted`, `timeout`, ...), `primaryMetricEstimate` with its confidence interval while runs come in, and `projectedCompletionAt`.
 - Report when the counts change, not on every poll. Give the projected completion when you start waiting.
 - An infrastructure failure of a run is retried automatically, up to the protocol's `maxInfraRetries`. Product failures, timeouts and cancellations are not.
-- Runs that ended without success: `evaluation-runs.list` with `{"jobId": "evj_...", "outcome": {"in": ["failure", "timeout", "aborted", "system_error", "invalid"]}}`. Per run, `evaluation-runs.failures` says why it failed, `evaluation-runs.attempts` lists its attempts and their `error`, `compute-attempts.logs` gives the simulator and candidate logs.
+- Runs that ended without success: `evaluation-runs.list` with `{"jobId": "evj_...", "outcome": {"in": ["failure", "timeout", "aborted", "system_error", "invalid"]}}`. Per run, `evaluation-runs.failures` says why it failed, `evaluation-runs.attempts` lists its attempts and their `error`, `compute-attempts.logs` gives the simulation and candidate logs.
 - `evaluation-jobs.get`: once `status` is `completed`, `failed` or `cancelled`, `reportId` is set. Hand over to `evaluation-job` at its step "Read the verdict"; do not summarize the result from progress numbers.
 - **Cancel**: `evaluation-jobs.cancel`. Tell the user first: running cases stop, unstarted ones never run, and the report of a cancelled job always concludes `inconclusive`. A job already `completed` or `failed` answers 409.
 
@@ -252,12 +252,12 @@ Done when: the job is terminal and the user has the job id, its status and the l
 
 | Signal | What it means | Do |
 | --- | --- | --- |
-| `adapter_profile_not_published` (422) | the scenario's profile is a draft, deprecated, or belongs to another workspace | publish it, or pin a published one (`simulator-setup`) |
-| 422 `VALIDATION_ERROR` on scenario publish naming an asset version | a pinned sim asset version is not a published version of the workspace | publish it (`simulator-setup`) |
+| `adapter_profile_not_published` (422) | the scenario's profile is a draft, deprecated, or belongs to another workspace | publish it, or pin a published one (`simulation-setup`) |
+| 422 `VALIDATION_ERROR` on scenario publish naming an asset version | a pinned sim asset version is not a published version of the workspace | publish it (`simulation-setup`) |
 | `scene_parameter_unknown`, `scene_parameter_out_of_range` (422) | a variable binds a parameter the world does not declare, or exceeds its range; `details` has `variableKey` and `sceneParameter` | use a declared parameter and stay inside its range, or pin a world version that declares it |
-| `asset_format_unsupported`, `embodiment_unsupported`, `transport_unsupported` (422) | the profile's simulator cannot load that format or offer that embodiment part; `details` `unsupported` lists path and value | pin a robot (or world) version whose embodiment the profile supports, or choose a profile whose `capabilities` list it |
+| `asset_format_unsupported`, `embodiment_unsupported`, `transport_unsupported` (422) | the profile's simulation cannot load that format or offer that embodiment part; `details` `unsupported` lists path and value | pin a robot (or world) version whose embodiment the profile supports, or choose a profile whose `capabilities` list it |
 | `embodiment_invalid`, `mission_invalid` (422) with issue `name_unknown` | a name is not in the sim asset inventory | use the inventory's exact name |
-| same, with issue `inventory_missing` | a world or robot version (or a dependency) has no inventory | validate it again (`simulator-setup`), then publish |
+| same, with issue `inventory_missing` | a world or robot version (or a dependency) has no inventory | validate it again (`simulation-setup`), then publish |
 | `protocol_not_published`, `protocol_seeds_missing`, `protocol_not_simulation` | the protocol is a draft, has no seeds, or does not run in simulation | fix the protocol (`evaluation-definitions`); a new protocol version needs a new suite version |
 | `scenario_not_published`, `scenario_digest_mismatch` | an entry is not that published scenario version, or its `sha256` is not the scenario's digest | read `version` and `digest` again and update the suite draft; for a published suite, make a new version |
 | `cell_not_found`, `cell_not_supported` | a cell is not in the workspace, or a gating launch targets a cell that is not `supported` or `physically_covered` | correct the matrix; changing a cell's status is the user's decision |
@@ -272,7 +272,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 | `idempotency_conflict` (409) | the key was used for a different launch | use a new key |
 | `definition_repository_managed` (409) | the scenario or suite is published from a repository's rfabric.yaml | change the entry there (`evaluation-definitions`) |
 | 409 on update | the definition is `published` or `deprecated` | make a new version |
-| Runs end `invalid` with `FAULT_NOT_APPLIED` | the simulator could not inject a fault | remove the fault or fix its `params` |
+| Runs end `invalid` with `FAULT_NOT_APPLIED` | the simulation could not inject a fault | remove the fault or fix its `params` |
 
 ## Done when
 
@@ -284,7 +284,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 ## Next
 
 - `evaluation-job`: read the report, the verdict and the failures; compare with the baseline.
-- `simulator-setup`, `sim-asset-build`: change the simulator or the scene the scenarios pin.
+- `simulation-setup`, `sim-asset-build`: change the simulation or the scene the scenarios pin.
 - `ci-integration`: judge every pull request with the evaluation, from the repository's rfabric.yaml.
 
 ## The rfabric CLI

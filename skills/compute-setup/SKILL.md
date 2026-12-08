@@ -36,7 +36,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 
 | The user needs | Section |
 | --- | --- |
-| pools to pull a private trainer or simulation image; a launch refused with `container_registry_not_connected` or `image_access_denied` | Container registry access (after the steps) |
+| pools to pull a private training, simulation or enrichment image; a launch refused with `container_registry_not_connected` or `image_access_denied` | Container registry access (after the steps) |
 | to read or change the compute quota; work refused with `quota_exceeded` | Step 6, Set the compute quota |
 | a pool that may produce gating evidence; `pool_not_qualified` | Qualify a pool for gating evaluations |
 | to see why a task waits or failed, or its log | Step 7, Follow work |
@@ -46,7 +46,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 ## Before you start
 
 - **Permissions**: reading needs `compute:read` (every member); targets, pools, workers, machines, compute credentials and the compute settings need `compute:administer` (built-in roles `operator`, `admin`, `owner`); recording and approving qualifications needs `compute:qualify` (`admin`, `owner`). `introspect.whoami` lists them under `permissions`. A container registry credential needs organization role `owner` or `admin` in the scope it is created for.
-- **Needs**: a workspace (`workspace-setup`). A connected target also needs a verified storage connection to a bucket in the same cloud account with `writable` `true` (`storage-connection`: write access on AWS or Google Cloud), and on the cloud side a person who may create the stack or run the script: ask who that is before step 4. Its machines start rFabric's handler images, which the user's cloud may pull only after rFabric grants that AWS account or Google Cloud worker service account access to them: an rFabric operator step at onboarding, so ask the rFabric contact before step 4 (the cloud file says what to send).
+- **Needs**: a workspace (`workspace-setup`). A connected target also needs a verified storage connection to a bucket in the same cloud account with `writable` `true` (`storage-connection`: write access on AWS or Google Cloud), and on the cloud side a person who may create the stack or run the script: ask who that is before step 4. Its machines start rFabric's handler images: rFabric grants that AWS account or Google Cloud worker service account pull on them itself when it verifies the target (the check `job_image_pull`).
 - **Ask the user**:
 
 | Input | Why | How to find it or default |
@@ -62,7 +62,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 | Option | Choose when | Consequence |
 | --- | --- | --- |
 | `managed` (recommended) | fastest start; no cloud account of their own needed | nothing to set up; usage counts against the workspace quota and is billed by rFabric |
-| `connected` | committed cloud spend or reserved GPUs; data must stay in their account | a cloud administrator creates a stack (AWS) or runs a script (Google Cloud) once per region; the user pays their cloud directly; rFabric holds no key and loses access when the grant is deleted. Nothing runs there until rFabric granted the handler image access (Needs) |
+| `connected` | committed cloud spend or reserved GPUs; data must stay in their account | a cloud administrator creates a stack (AWS) or runs a script (Google Cloud) once per region; the user pays their cloud directly; rFabric holds no key and loses access when the grant is deleted. rFabric grants the handler image access when the target is verified |
 
 **Scope of a new target.** `organization` (default): every workspace can use it. `workspace`: that workspace alone.
 
@@ -76,13 +76,13 @@ The user often arrives with one need. Go straight to its section; each is usable
 
 The user's own pools run these task types, written as the API spells them: `"training.run"`, `"sim.attempt"`, `"simAssetBuild.step"`, `"enrichment.batch"`. Imports, conversions, exports and other platform work always run on rFabric's own pools and need no setup.
 
-Training and simulation need the host Docker socket: the machine starts rFabric's handler image, and its worker runs the user's image (trainer, candidate or simulator) as a separate container. Where they run:
+Training, simulation and enrichment need the host Docker socket: the machine starts rFabric's handler image, and its worker runs the user's image (training, policy, simulation or enrichment image) as a separate container. Where they run:
 
-| Pools | Training and simulation |
+| Pools | Training, simulation and enrichment |
 | --- | --- |
-| rFabric's AWS pools, connected Google Cloud pools, self-hosted pools, local Docker | run both |
-| connected AWS pools | run both only when the pool's job definitions mount the Docker socket, which the connected stack (CloudFormation template or OpenTofu module) provides. A stack without the mount is offered neither and must be updated (`connected-aws.md`, Discover and connect) |
-| Kubernetes, Cloud Run and Lambda pools (the pool's `backend`) | run neither |
+| rFabric's AWS pools, connected Google Cloud pools, self-hosted pools, local Docker | run all three |
+| connected AWS pools | run them only when the pool's job definitions mount the Docker socket, which the connected stack (CloudFormation template or OpenTofu module) provides. A stack without the mount is offered none of them and must be updated (`connected-aws.md`, Discover and connect) |
+| Kubernetes, Cloud Run and Lambda pools (the pool's `backend`) | run none of them; an enrichment batch placed there is refused with `no_capable_pool`. rFabric's own Lambda pools run only rFabric's own enrichment methods |
 
 ### 2. Choose where work runs
 
@@ -153,19 +153,23 @@ Where an attempt keeps its files, `storageConnectionId` says: `null` is rFabric 
 
 ## Container registry access
 
-Pools pull container images, referenced by digest (`<repository>@sha256:<64 hex>`). A training run and a simulation run execute the same way: the machine starts rFabric's handler image, then its worker pulls the user's image (trainer, candidate or simulator) and runs it as a separate container with no credentials, no worker token and no access to the cloud metadata endpoint. An enrichment method's image is the image the machine itself starts. Where the user's image must be depends on the pool's target (`placement`, in `compute-targets.get`) and on the task type:
+Pools pull container images, referenced by digest (`<repository>@sha256:<64 hex>`). A training run, a simulation run and an enrichment batch execute the same way: the machine starts rFabric's handler image, then its worker pulls the user's image (training, policy, simulation or enrichment image) and runs it as a separate container with no credentials, no worker token and no access to the cloud metadata endpoint. Where the user's image must be depends on the pool's target (`placement`, in `compute-targets.get`):
 
 | Pool | Task | The image must be in |
 | --- | --- | --- |
-| rFabric's pools and connected pools (the user's AWS account or Google Cloud project) | training (`"training.run"`): the trainer image. Simulation attempts (`"sim.attempt"`): the candidate and the simulator image. Remote inference sources (`"inference.serve"`): the Artifact's inference server image, run the same way as a separate container through the host Docker socket | an Amazon ECR account or Google Artifact Registry project connected as a **container registry** (below) to the launching workspace or its organization. The registry's cloud and the pool's cloud do not need to match. An image on any other registry host must be publicly readable |
-| rFabric's pools | enrichment: the method's image | a repository that allows pulls without sign-in. A container registry does not help here |
-| connected AWS pools | enrichment: the method's image | a repository in that account's own Amazon ECR (the compute stack grants the pull) |
-| connected Google Cloud pools | enrichment: the method's image | that project's Artifact Registry, once the worker service account may read it: one command, in `connected-gcp.md` under "Images on this target" |
-| self-hosted pools and local Docker | every task type its pools list | any registry Docker on that host can pull from. rFabric issues no registry sign-in there: the host's own `docker login` decides what it can pull, so the user runs `docker login <registry>` once as the user the worker runs as |
+| rFabric's pools and connected pools (the user's AWS account or Google Cloud project) | training (`"training.run"`): the training image. Simulation attempts (`"sim.attempt"`): the policy image of the candidate and the simulation image. Enrichment batches (`"enrichment.batch"`): the enrichment image. Remote inference sources (`"inference.serve"`): the Artifact's policy image. Each runs as a separate container through the host Docker socket | an Amazon ECR account or Google Artifact Registry project connected as a **container registry** (below) to the launching workspace or its organization. The registry's cloud and the pool's cloud do not need to match. An image on any other registry host must be publicly readable |
+| self-hosted pools | every task type its pools list | rFabric's registry (`ws/<workspace id in lower case>/`) or any other registry. rFabric signs the attempt in for the images it names on rFabric's distribution registry (the platform images and the workspace's `ws/` repositories). For any other registry rFabric issues no sign-in, and the worker pulls with its own Docker configuration: a worker in a container (a static worker container, or a machine of the agent's `docker` provisioner) with a plain `auths` entry in the configuration mounted read-only into it with `DOCKER_CONFIG`; a worker run as a process on the host with the Docker configuration of the user it runs as (Private images on a self-hosted pool, below) |
+| local Docker | every task type its pools list | any registry Docker on that host can pull from: the host's own `docker login` decides, so the user runs `docker login <registry>` once as the user the worker runs as |
 
-An enrichment method's image that must stay private: run it on a connected pool.
+**Private images on a self-hosted pool.** Only a worker with the host Docker socket runs the user's images; a worker of the agent's `kubernetes` provisioner has none and runs none of them. A worker run as a process on the host pulls with the Docker configuration of the user it runs as, so that user's `docker login <registry>` covers it. A worker in a container (the handler image of its task type, as a static worker container or a machine of the agent's `docker` provisioner) never sees the host's login: that goes to the host's own Docker configuration and credential store. For each registry other than rFabric's that holds a private image, the user gives such a worker a Docker configuration with one plain `auths` entry, built from a read-only pull token of that registry, and mounts it read-only into the worker container with `DOCKER_CONFIG` pointing at it; never a credential helper (`credsStore`, `credHelpers`). The nested containers that run the user's images get neither this configuration nor rFabric's sign-in. The token is a secret, so the user does this in their own terminal, never in this conversation. Hand over the steps of rFabric's guide "Run a self-hosted compute worker or agent", step 3a "Start a static worker":
 
-A container registry is a ProviderCredential with `purpose` `container_registry`: a keyless grant (`authMethod` `assumeRole` on AWS, `workloadIdentity` on Google Cloud) to the user's Amazon ECR account or Google Artifact Registry project. Through it rFabric reads the trainer image of a training launch and the images of a simulation launch before they start, and issues the worker a short-lived registry sign-in for that one run, so the image is pulled straight from the user's registry. Nothing is copied into an rFabric registry; the grant cannot push or delete. Connecting the container registry is the only step, for simulation and for training. Before every run, also when the image is already on the machine, rFabric checks that the container registry can still read the exact image: a revoked or narrowed container registry stops the next run.
+- Write `/etc/rfabric/docker/config.json` as `{"auths": {"<registry host>": {"auth": "<base64 of user:token>"}}}`, owned by the worker image's user `10001`, mode `0400`, in a `0700` directory.
+- Static worker: `docker run ... -v /etc/rfabric/docker:/etc/rfabric/docker:ro -e DOCKER_CONFIG=/etc/rfabric/docker ...`. Agent with the `docker` provisioner: `--docker-arg=--volume=/etc/rfabric/docker:/etc/rfabric/docker:ro --worker-env DOCKER_CONFIG=/etc/rfabric/docker`.
+- The worker reads the file at each pull: replace it before a short-lived token expires (an Amazon ECR authorization token lives 12 hours).
+
+The platform image a user's image is built `FROM` needs no access of its own here: its layers are part of the user's image (`rfabric-basics`, Images the user builds).
+
+A container registry is a ProviderCredential with `purpose` `container_registry`: a keyless grant (`authMethod` `assumeRole` on AWS, `workloadIdentity` on Google Cloud) to the user's Amazon ECR account or Google Artifact Registry project. Through it rFabric reads the training image of a training launch, the images of a simulation launch and an enrichment image at registration before they start, and issues the worker a short-lived registry sign-in for that one run, so the image is pulled straight from the user's registry. Nothing is copied into an rFabric registry; the grant cannot push or delete. Connecting the container registry is the only step, for training, simulation and enrichment. Before every run, also when the image is already on the machine, rFabric checks that the container registry can still read the exact image: a revoked or narrowed container registry stops the next run.
 
 | # | Step | Who | Operations |
 | --- | --- | --- | --- |
@@ -179,7 +183,7 @@ A container registry is a ProviderCredential with `purpose` `container_registry`
 3. Read `container-registry.md` in this skill's directory for the "Your turn" block and the bodies: `provider-credentials.setup-token` with `purpose` `container_registry` (no `region`), then the stack or the script. It creates one read-only role (AWS) or service account (Google Cloud) in their account, and nothing in rFabric yet.
 4. `provider-credentials.probe-grant` until `assumed` is `true` and `discovery.pullImages` is `true`, then `provider-credentials.create`.
 
-Done when: `provider-credentials.get` shows the credential `active` with `purpose` `container_registry`, and the probe reported `pullImages` `true`. The launch preview's `trainerImage` check (`training-run`, step 4) and a suite's preflight (`simulation-suite`) then read the image through it and compare its platform with the pool's machines; on self-hosted and local Docker pools both are `not_checked`.
+Done when: `provider-credentials.get` shows the credential `active` with `purpose` `container_registry`, and the probe reported `pullImages` `true`. The launch preview's `trainingImage` check (`training-run`, step 4) and a suite's preflight (`simulation-suite`) then read the image through it and compare its platform with the pool's machines; on self-hosted and local Docker pools both are `not_checked`.
 
 ## Qualify a pool for gating evaluations
 
@@ -227,7 +231,7 @@ The rotated credential is a secret shown once: say before the call that it will 
 | 400 `credential_purpose_mismatch` | the credential is not a `compute` credential of that cloud | register one (step 4) |
 | 403 `permission_denied` (`details`: `resource` `compute`, `action`) | the user lacks that `compute` action | name the permission; `member-access` finds why it is missing and what can add it |
 | 409 `qualification_self_approval` | the recorder tried to approve | a second person approves |
-| task `claimable` for long, machines `failed` or none | capacity does not start: the cloud quota for the instance type, a Spot shortage, a worker that cannot reach rFabric, or, on a connected target, a machine that cannot pull rFabric's handler image because rFabric has not granted the account access yet | `compute-machines.list` for the pool, relay `state` and `providerState`; on a connected account the user checks their cloud quota and asks the rFabric contact about the handler image access (Needs) |
+| task `claimable` for long, machines `failed` or none | capacity does not start: the cloud quota for the instance type, a Spot shortage, a worker that cannot reach rFabric, or, on a connected target, a machine that cannot pull rFabric's handler image because the check `job_image_pull` failed | `compute-machines.list` for the pool, relay `state` and `providerState`; on a connected account the user checks their cloud quota, and `compute-targets.verify` grants the handler image access again (its `job_image_pull` check says why it failed) |
 | 422 `container_registry_not_connected` at a launch | no connected container registry of the workspace or its organization serves the image's AWS account or Google Cloud project | Container registry access: connect it in a scope that covers the workspace |
 | 422 `image_access_denied` at a launch | the registry refuses the read: the grant of its container registry does not cover the image, or an image on another registry host is not publicly readable | the message names the image and the cause; `container-registry.md` has the fix per cloud. On rFabric's pools and connected pools a private image on any other registry host cannot be pulled: move it to Amazon ECR or Google Artifact Registry, or make it public |
 | 422 `image_not_found`, `image_platform_mismatch` at a launch | the registry holds no such image, or the image is built for another platform than the pool's machines | push the image and use its digest; rebuild for the platform the message names |
@@ -248,7 +252,7 @@ The rotated credential is a secret shown once: say before the call that it will 
 ## Next
 
 - `training-run`, `simulation-suite`, `enrichment`, `sim-asset-build`: start work on the pool. A gating suite needs the pool qualified.
-- `simulator-setup`: register a simulator image the pools pull.
+- `simulation-setup`: build a simulation image of your own the pools pull.
 - `evaluation-job`: run a replay evaluation on the pool.
 - `billing-usage`: what the compute usage costs.
 

@@ -57,7 +57,7 @@ rFabric keeps the token in its vault and never returns it. When it expires, rFab
 
 ## Registry
 
-With the include, the connection's `registry` `repository` is a GitLab Container Registry prefix such as `registry.gitlab.com/<group>/<project>`; `rfabric-build` pushes with the job's own registry credentials. rFabric's pools pull public images only; a private one runs on a self-hosted pool signed in to the registry (`compute-setup`).
+With the include, the connection's `registry` `repository` is a GitLab Container Registry prefix such as `registry.gitlab.com/<group>/<project>`; `rfabric-build` pushes `<prefix>/<folder>:<buildTag>` with the job's own registry credentials, and a 409 `build_tag_superseded` at `rfabric-submit` means the pipeline is run again (main file, Decisions, Build tag). rFabric's pools pull public images only; a private one runs on a self-hosted pool whose worker is given access to that registry (`compute-setup`, Private images on a self-hosted pool).
 
 ## The first merge request (step 6)
 
