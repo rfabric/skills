@@ -35,7 +35,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 ## Before you start
 
 - **Permissions** (as a refusal names them): `interactiveMediaSession:start` and `robot:intervene` to start and end a session; `interactiveMediaSession:manageSources` (with `robot:intervene` to add) for sources; `interactiveMediaSession:view` to read. `owner`, `admin` and `operator` carry all of them; `member` and `reviewer` only read.
-- **Needs**: the Robot enrolled, online and not in maintenance mode (`robot-enrollment`, `robot-maintenance`), running the `rfabricd` build with live video and a follower (step 2); a `ready` Artifact whose `inference_server` layer names an image repository (`artifact-build`). The image is the candidate a simulation suite runs: `rfabric-candidate serve` around the user's `Policy`; the same image serves the robot. The source's pool pulls it by the rule of simulation and trainer images (`compute-setup`, Container registry access): in Amazon ECR or Google Artifact Registry through a connected container registry, checked before every run; on any other registry host it must be publicly readable.
+- **Needs**: the Robot enrolled, online and not in maintenance mode (`robot-enrollment`, `robot-maintenance`), running the `rfabricd` build with live video and a follower (step 2); a `ready` Artifact whose `inference_server` layer names an image repository (`artifact-build`). The image is the policy image a simulation suite runs as its candidate: built `FROM` the platform policy image, `rfabric-policy serve` around the user's `Policy` (`rfabric-basics`, Images the user builds); the same image serves the robot. The source's pool pulls it by the rule of simulation and training images (`compute-setup`, Container registry access): in Amazon ECR or Google Artifact Registry through a connected container registry, checked before every run; on any other registry host it must be publicly readable.
 - **Ask the user**:
 
 | Input | Why | How to find it or default |
@@ -198,7 +198,7 @@ Say first: the model stops driving now and the arms hold their present position.
 | 422 `embodiment_invalid`, `details` `issues` | it lacks a control rate, state components, action groups or `chunkSize` | step 3 |
 | 422 `embodiment_motion_limit_missing`, `details` `groups` | position or pose groups without `maxRate` | add it, step 3 |
 | 422 `action_group_unknown` | a source names a group the embodiment does not have | use the embodiment's group names |
-| 422 `inference_server_missing` | the Artifact has no inference server image | `artifact-build` |
+| 422 `inference_server_missing` | the Artifact has no policy image (`inference_server` layer) | `artifact-build` |
 | 422 `embodiment_incompatible`, `details.embodimentDifferences` | the model needs another control rate, state or action size, or a camera the robot lacks | another Artifact, or correct the embodiment if it is wrong |
 | 409 on a source change | the session ended, or the participant is not a present inference source | read the session |
 | 409 `interactive_media_roster_exhausted`, `details.interactiveMediaSessionId` | the session has given out every roster index (0 to 254; sources and operators that left keep theirs); nothing was added | end the session and start a new one with the sources you need |

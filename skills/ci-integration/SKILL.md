@@ -6,7 +6,7 @@ description: >-
 
 # Run rFabric from a repository
 
-A definition directory holds one rfabric.yaml declaring its models, training, evaluations, simulators, enrichment, datasets and deployments. The constant CI file builds what changed and hands the event to rFabric. rFabric tracks each definition directory separately and combines the results into one `rFabric` check per pull request or merge commit. Each tag gets its own check. The pipeline ends after submission and does not wait for training or evaluation.
+A definition directory holds one rfabric.yaml declaring its policies, training, evaluations, simulations, enrichment, datasets and deployments. The constant CI file builds what changed and hands the event to rFabric. rFabric tracks each definition directory separately and combines the results into one `rFabric` check per pull request or merge commit. Each tag gets its own check. The pipeline ends after submission and does not wait for training or evaluation.
 
 | Entity | Id | What it is |
 | --- | --- | --- |
@@ -54,18 +54,19 @@ Steps 5 and 7 and the CI file differ per provider. Read the one file for the use
 
 ## Decisions
 
-**Registry.** Images stay in the user's registry; rFabric stores none, and its pools pull them to run them.
+**Registry.** Images stay in a registry rFabric's pools pull them from to run them. The platform images the builds start `FROM` are not part of this choice: every build job pulls them with a registry sign-in it requests from rFabric. rFabric issues registry sign-ins for its own registry only; any other registry takes the job's own registry login (`rfabric-basics`, Images the user builds).
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| The provider's registry (GitHub Container Registry, GitLab Container Registry) | GitHub or GitLab, images may be public | the build job pushes with its own job token. rFabric's pools pull public images only; a private one needs a self-hosted pool signed in to that registry (`compute-setup`) |
+| The provider's registry (GitHub Container Registry, GitLab Container Registry) | GitHub or GitLab, images may be public | the build job pushes with its own job token. rFabric's pools pull public images only; a private one needs a self-hosted pool whose worker is given access to that registry (`compute-setup`, Private images on a self-hosted pool) |
 | Amazon Elastic Container Registry (ECR) or Google Artifact Registry (GAR) | GitLab or Bitbucket, with the rFabric builder enabled | the rFabric builder pushes through the workspace's container registry connection (`compute-setup`), which needs push as well as pull |
+| rFabric's registry: `<host>/ws/<workspace id in lower case>`, on the host of the platform images (`imageDigest` of `platform-images.list`) | images that must stay private without a registry of the user's own | the build job pushes with a registry sign-in it requests from rFabric, in the workspaces the connection serves and only under the grant of the event's trigger: Check for a pull request, Publish for a merge, Train or Deploy for a protected tag. A trigger whose grant is off still builds, but its push is refused (403 naming `artifact:build`) |
 
-On GitHub, use GitHub Container Registry for the required check. The reusable workflow does not sign in to ECR or GAR, so a build that needs to push there fails, and the API refuses `rfabricBuilder: true`. A separate job can push with its own registry credentials, but that push does not count as build proof.
+On GitHub, use GitHub Container Registry or rFabric's registry for the required check. The reusable workflow does not sign in to ECR or GAR, so a build that needs to push there fails, and the API refuses `rfabricBuilder: true`. A separate job can push with its own registry credentials, but that push does not count as build proof.
 
-The `repository` field of `registry` is the image repository prefix. Each build folder is pushed to `<prefix>/<folder>:<recipeHash>`.
+**Build tag.** The `repository` field of `registry` is the image repository prefix. Each build folder is pushed to `<prefix>/<folder>:<buildTag>`, with the `buildTag` the build plan answers for that build: the digest of the build's identity, its platform, its platform images (the build arguments rFabric passes) and its recipe hash, so two identities never share a tag. Builders push it as answered and never compute it, and each pushed build is submitted with its `buildTag`. A proven build is reused only under the same build tag. When the platform images or the target platform changed after the plan, also for a build the plan reused, rFabric refuses the submission with 409 `build_tag_superseded`: `rfabric run` and `rfabric ci` plan again and build against them; a split pipeline's `rfabric ci submit` stops, and the pipeline is run again.
 
-**Who builds.** A required check, a baseline or a release counts only a build rFabric holds proof for: the commit, the recipe hash and digest from a builder the change cannot edit. Reuse requires the same recipe hash and platform. The submit job sends `builtDigest` from the build job and `digest` from the registry; a mismatch is `unproven` with `digest_mismatch`, and a missing build output stops submission.
+**Who builds.** A required check, a baseline or a release counts only a build rFabric holds proof for: the commit, the recipe hash and digest from a builder the change cannot edit. Reuse requires the same build tag (Build tag). The submit job sends each build's `buildTag`, `builtDigest` from the build job and `digest` from the registry; a mismatch of the digests is `unproven` with `digest_mismatch`, and a missing build output stops submission.
 
 | Provider | Proven by | Consequence |
 | --- | --- | --- |
@@ -88,7 +89,7 @@ The `repository` field of `registry` is the image repository prefix. Each build 
 
 ### 2. Write rfabric.yaml and the CI file
 
-With a shell, in a clone of the repository, run `rfabric init` after the user approves it. It lists what it finds (folders with a Dockerfile, robot descriptions, scenes), asks what the user wants first, writes rfabric.yaml and the provider's CI file for the repository's default branch, and prints the Connect repository link. It never picks between two candidates: it asks, or without a terminal names the flag that chooses (`--build`, `--robot-description`). An existing GitLab or Bitbucket pipeline file is never replaced: it adds the include (and the `test` stage if the GitLab stage list omits it) or the step and its triggers, and shows the diff. `rfabric init --from-workspace` brings the workspace's existing definitions into Git as rfabric.yaml with their embodiment files and asset content.
+With a shell, in a clone of the repository, run `rfabric init` after the user approves it. In an empty folder, or with `--starter <kind>`, it writes the starter of one kind: `policy` (a `Policy` class with the robot's embodiment, a scene for `--adapter` `mujoco`, `gazebo` or `isaac-sim`, and its simulation evaluation), `simulation` (the same, plus a simulation program the evaluation runs on), `training` (a training command) or `enrichment` (an enrichment method); each Dockerfile builds `FROM` the platform image of its kind (`rfabric-basics`, Images the user builds). In a folder with files it lists what it finds (folders with a Dockerfile, robot descriptions, scenes), asks what the user wants first, writes rfabric.yaml and the provider's CI file for the repository's default branch, and prints the Connect repository link. It never picks between two candidates: it asks, or without a terminal names the flag that chooses (`--build`, `--robot-description`). An existing GitLab or Bitbucket pipeline file is never replaced: it adds the include (and the `test` stage if the GitLab stage list omits it) or the step and its triggers, and shows the diff. `rfabric init --from-workspace` brings the workspace's existing definitions into Git as rfabric.yaml with their embodiment files and asset content.
 
 Without a shell, write the files yourself: rfabric.yaml from `rfabric-yaml.md`, the CI file exactly as the provider's file gives it. Existing definitions: `definition-directories.export` with `workspaceId` (optionally `evaluation`, a protocol slug) returns rfabric.yaml, the embodiment files, per asset path the sim asset version to download its content from, and in `omitted` what rfabric.yaml cannot state, with the reason. Show the user each file before writing it.
 
@@ -103,7 +104,7 @@ Tell the user:
 | `problems` | each as `<path>:<line>  <field>: <message>`; nothing runs until they are fixed |
 | `entries` | per entry: `create`, `version` or `unchanged`, and what it becomes |
 | `removed` | entries the file no longer holds, and `usedBy` |
-| `triggers` | what each event would run: each step's `operatorType`, cases, episodes, compute and limit. Each step has a nullable `refusal`: preview leaves it null because it does not read repository grants |
+| `triggers` | what each event would run: each step's `operatorType`, `policy` (the policy entry an evaluate or deploy step runs on or ships; null for the other steps), cases, episodes, compute and limit. Each step has a nullable `refusal`: preview leaves it null because it does not read repository grants |
 | `unchecked` | checks that need asset content rFabric receives with the first push |
 
 Done when `problems` is empty and the user agrees with what the triggers would run.
@@ -148,9 +149,9 @@ The provider app writes one `rFabric` check for a pull request or merge commit. 
 | Title | Meaning | Who acts |
 | --- | --- | --- |
 | passed | every required evaluation passed on this build | nobody; it says what merging does |
-| did not pass | a gate failed; the first failed case, its replay and the command that reproduces it | the author: fix the model, or run it with `rfabric run evaluation <name>` |
+| did not pass | a gate failed; the first failed case, its replay and the command that reproduces it | the author: fix the policy, or run it with `rfabric run evaluation <name>` |
 | `<successful>/<valid> succeeded, no gate` | a required evaluation without an acceptance gate fails the check if any valid case did not succeed | the author reads the cases and grades in the evaluation report |
-| inconclusive | too few valid cases | read which cases are missing or invalid; a simulator crash counts as neither success nor failure |
+| inconclusive | too few valid cases | read which cases are missing or invalid; a crashed simulation counts as neither success nor failure |
 | could not run | rfabric.yaml has problems (path and line when known), a build failed, an asset does not load, no compute, or a trigger was refused | the owner the text names |
 | nothing is required yet | no evaluation has passed on the default branch | merge |
 | waiting for its CI run | the commit has a definition directory whose submission has not reached rFabric | check its pipeline output |
@@ -165,7 +166,9 @@ The provider app writes one `rFabric` check for a pull request or merge commit. 
 | --- | --- |
 | `Removed <section word> <name>` | The merge published and deprecated the listed entries. |
 | `Training did not start. <reason>` | The Train grant refused scheduled training. Evaluations that do not need that training still run; the execution cannot be resumed. The settled title is `partly done` if an evaluation completes, otherwise `could not run`. If nothing starts, read `Nothing started. <reason>`. |
-| `Evaluation <evaluation>, model <model> from this pull request` (or `from this commit`) | One evaluation runs on several models; report each model's result separately. Test runs likewise name the model on the `Test run under the proposed definition` or `Test run under the proposed gate` line. |
+| `Evaluation <evaluation>, policy <policy> from this pull request` (or `from this commit`; `policy from this pull request` when the evaluation runs on one policy) | One evaluation runs on several policies; report each policy's result separately. Test runs likewise name the policy (`on policy <policy>`) on the `Test run under the proposed definition` or `Test run under the proposed gate` line. |
+| `On merge: publish <entries>, then run <evaluation> on policy <policy> and set the baseline.` | What the merge will publish and run. `Refused on merge: <evaluation> on policy <policy>: <reason>.` names an evaluation a grant will refuse. |
+| `Deployment <deployment>: requested policy <policy> to fleet <fleet> (<n> robots, <strategy>), deployment <deployment id>.` | A tag requested a deployment of the policy built at that commit; its approval and start gates still decide (`training.md`). |
 
 The latest proven publish of each definition directory on the default branch selects required evaluations and their `when` rules. Required evaluations still count if their job cannot start or if the pull request deletes the definition directory that published them. Proposed definitions run as separate test runs. An evaluation with restricted results shows only the verdict. Inspect the check's **On merge** line for a robot evaluation the fleet's grant will refuse.
 
@@ -185,14 +188,14 @@ Only Train and Deploy have `protection`: `protected`, `not_protected` or `unknow
 
 ## Run, resume, cancel
 
-- **Run a published entry** (Run in the app): `workflow-submissions.create` with `integrationConnectionId`, `workspaceId` and `run` (`section` `training`, `evaluations`, `datasets` or `deployments`, `name`, `again`). It uses the definition directory's latest proven publish and builds. Omit `definitionDirectoryPaths` for a run; that field applies only to CI events that submit definitions. A training identical to a finished run (same trainer build, datasets and config) answers that run (`reused` true); `again` true starts a new run under a new budget decision: say so first. An enrichment method runs through `enrichment`.
-- **From the working tree**: `rfabric run <section> <name>` in the repository (shell) builds what rFabric holds no proven build of, pushes with the user's own registry sign-in and starts the run. Its results are unproven: they satisfy no check, set no baseline and are no release evidence.
+- **Run a published entry** (Run in the app): `workflow-submissions.create` with `integrationConnectionId`, `workspaceId` and `run` (`section` `training`, `evaluations`, `datasets` or `deployments`, `name`, `again`). It uses the definition directory's latest proven publish and builds. Omit `definitionDirectoryPaths` for a run; that field applies only to CI events that submit definitions. A training identical to a finished run (same training build, datasets and config) answers that run (`reused` true); `again` true starts a new run under a new budget decision: say so first. An enrichment method runs through `enrichment`.
+- **From the working tree**: `rfabric run <section> <name>` in the repository (shell) builds what rFabric holds no proven build of, pulling the platform images with a registry sign-in it requests from rFabric, pushes (to rFabric's registry with a registry sign-in it requests from rFabric, to any other registry with the user's own registry login) and starts the run. Its results are unproven: they satisfy no check, set no baseline and are no release evidence.
 - **Resume**: `workflow-executions.resume` (`evaluationJob:launch` and workspace write access) continues a `failed` execution from what finished; a finished training run is kept. Refused for an execution that lacks proof, whose rfabric.yaml has problems, or that a grant refused (push the tag again once fixed).
 - **Cancel**: `workflow-executions.cancel` (`evaluationJob:cancel` and workspace write access) stops an open execution. It stops jobs, runs and definition directory operations it started, not evaluation jobs or training runs it reused. A requested deployment stays subject to its own gates. A new pull request push cancels superseded open executions for the same definition directory.
 
 ## CI jobs of the user's own
 
-Steps rFabric does not offer are ordinary CI jobs that call the CLI with `--output json` (for example `rfabric run training <name> --wait --output json`). Such a job is not rFabric's workflow, so it holds none of the repository's grants: it signs in as a service credential an owner or admin creates for it, with its own permissions and a trust that admits the provider's identity tokens. `credentials.create-clients` with `organizationId`, `workspaceId`, `permissions` and `trusts` (`issuer`, `conditions` with the exact repository identifier, which is the connection's `config` `repositoryId`, and the ref); the job sets RFABRIC_CLIENT_ID to the `clientId`, which is not a secret, and asks its provider for an identity token for the trust's `audience`. A credential has a fixed lifetime (`expiresAt`): tell the user the date. Its results are unproven and never satisfy the check. rfabric.yaml gets no shell steps, expressions or loops for these cases.
+Steps rFabric does not offer are ordinary CI jobs that call the CLI with `--output json` (for example `rfabric run training <name> --wait --output json`). Such a job is not rFabric's workflow, so it holds none of the repository's grants: it signs in as a service credential an owner or admin creates for it, with its own permissions and a trust that admits the provider's identity tokens. `credentials.create-clients` with `organizationId`, `workspaceId`, `permissions` and `trusts` (`issuer`, `conditions` with the exact repository identifier, which is the connection's `config` `repositoryId`, and the ref); the job sets RFABRIC_CLIENT_ID to the `clientId`, which is not a secret, and asks its provider for an identity token for the trust's `audience`. A credential has a fixed lifetime (`expiresAt`): tell the user the date. Its results are unproven and never satisfy the check. A job that runs `docker build` itself on a Dockerfile built `FROM` a platform image runs `rfabric auth configure-docker` first: Docker then pulls the platform image with a registry sign-in for the credential's workspace. rfabric.yaml gets no shell steps, expressions or loops for these cases.
 
 | Provider | `issuer` | Repository condition | Ref condition |
 | --- | --- | --- | --- |
@@ -213,6 +216,7 @@ Steps rFabric does not offer are ordinary CI jobs that call the CLI with `--outp
 | `repository_grant_bounds_required` (422) | Train turned on without `monthlyGpuHours` and `tagPattern` | send both |
 | `repository_grant_exists` (409), `repository_grant_not_removable` (409) | the fleet has that grant already; Check, Publish and Train live as long as the connection | update the existing grant; turn it off instead |
 | `workflow_not_published` (409), `workflow_run_unknown` (422) | the default branch published nothing yet, or no such entry | merge rfabric.yaml first; check the section and name |
+| `build_tag_superseded` (409), `details` `recipeHash`, `buildTag` | the platform images or the target platform changed after the plan, so a build's `buildTag` (pushed or reused) is no longer its identity | none for `rfabric run` and `rfabric ci`: they plan again, up to three plans; a split pipeline (`rfabric ci submit`): run the pipeline again (Decisions, Build tag) |
 | `workspace_not_connected` (422) | rfabric.yaml's `workspace` or the run's workspace is not one the repository acts in | an owner or admin adds it to `workspaceIds` |
 | `workflow_execution_not_resumable` (409) | `details` `reason`: `proof_missing`, `file_invalid`, `operation_missing`, `trigger_refused`, or `status` not failed | a trusted run of the commit; fix rfabric.yaml and push; push the tag again once the grant admits it |
 | `token_exchange_refused` (CLI exit 5) | auth refused the token exchange or client secret; the CLI prints auth's explanation and code | for `workflow_not_trusted`, use the unchanged CI file from `rfabric init`; for `repository_not_connected`, connect the repository; for `repository_revoked`, the repository was revoked: connect it again; for `audience_mismatch`, use `rfabric` for a connected repository; for `invalid_client`, check the credential or have an administrator rotate the secret |
@@ -244,7 +248,7 @@ Refusals of a tag (`Nothing started.`): `training.md`.
 
 | Step | CLI |
 | --- | --- |
-| Write the files | `rfabric init [dir]`; `--from-workspace [--evaluation <protocol slug>]`, `--train`, `--enrichment`, `--ci github\|gitlab\|bitbucket` |
+| Write the files | `rfabric init [dir]`; `--starter policy\|simulation\|training\|enrichment [--adapter mujoco\|gazebo\|isaac-sim]`, `--from-workspace [--evaluation <protocol slug>]`, `--train`, `--enrichment`, `--ci github\|gitlab\|bitbucket` |
 | Check | `rfabric check [--expand] [--path <folder>]`; exit 0 valid, 3 problems |
 | Run an entry | `rfabric run <section> <name> [--again] [--wait] [--output json]`; section `evaluation`, `training`, `dataset`, `deployment`, `enrichment` |
 | The CI step | `rfabric ci` (plan, build, submit) |

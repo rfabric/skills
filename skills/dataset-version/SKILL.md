@@ -26,7 +26,7 @@ Managing existing versions (list, compare, golden, deprecate, archive, correct) 
 ## Before you start
 
 - **Permissions**: `dataset:finalize` for every change here (freeze, finalize, propose, approve, reject, deprecate, archive, golden); built-in roles `admin` and `owner`. Reads need access to the workspace; following the export job needs `export:read` (`operator`, `admin`, `owner`). Finalizing a dataset needs a person: a service identity is refused.
-- **Needs**: a versionable Dataset (`dataset-upload`, `dataset-import`, `recording-conversion`), or a curated dataset or `ready` candidate composition from `dataset-curation`. Labels and enrichment the trainer should see must be finished first (`annotation-project`, `enrichment`): the freeze captures accepted annotations, enrichment output, quality scores and interventions as they are at that moment.
+- **Needs**: a versionable Dataset (`dataset-upload`, `dataset-import`, `recording-conversion`), or a curated dataset or `ready` candidate composition from `dataset-curation`. Labels and enrichment the training should see must be finished first (`annotation-project`, `enrichment`): the freeze captures accepted annotations, enrichment output, quality scores and interventions as they are at that moment.
 - **Ask the user**
 
   | Input | Why | How to find it or default |
@@ -87,7 +87,7 @@ Say before the call, every time:
 }
 ```
 
-- Split fractions sum to 1, names are unique, at most 10. Trainers read the split named `train`; a version without split labels trains on every episode.
+- Split fractions sum to 1, names are unique, at most 10. Training reads the split named `train`; a version without split labels trains on every episode.
 - For a curated dataset send only `name` and `semver`.
 - The response is the DatasetVersion: `id`, `semverLabel`, `manifestChecksum`, `datasetIds`, `splits`, `exportJobId`, and `exportStatus` `queued`.
 
@@ -177,7 +177,7 @@ Before deprecating, archiving or marking golden, read the version with `dataset-
 
 - `training-run`: launch training with the version id.
 - `evaluation-job`: evaluate by replay on the version's episodes.
-- `dataset-export`: download the version's episodes as a bundle for an external trainer or a partner.
+- `dataset-export`: download the version's episodes as a bundle for training elsewhere or a partner.
 
 ## The rfabric CLI
 

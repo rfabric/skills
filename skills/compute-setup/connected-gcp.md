@@ -7,7 +7,7 @@ Before the grant, have ready:
 - the region (a Google Cloud region such as `europe-west4`); a grant covers one region;
 - the project id;
 - a verified storage connection to a bucket of the same project with `writable` `true` (`storage-connection`): the target keeps task inputs, outputs, checkpoints and logs there, unless the workspace has a data storage of its own, which wins; rFabric signs the workers' transfers with that connection's grant. The compute script grants no bucket access of its own;
-- pull access to rFabric's handler images for the project's worker service account: every job starts one. rFabric serves Google Cloud targets the handler images from its own Artifact Registry repository and grants that service account read access there, an rFabric operator step at onboarding. Tell your rFabric contact the project id before you start; the account is rfabric-worker@<project id>.iam.gserviceaccount.com, which the script creates. Until the grant, jobs fail at the image pull.
+- rFabric's handler images need nothing from you: every job starts one, from rFabric's own Artifact Registry repository, and rFabric grants the worker service account (rfabric-worker@<project id>.iam.gserviceaccount.com, which the script creates) read access there itself when the target is verified (the check `job_image_pull`), and removes it when the target is disabled or deleted. rFabric's own enrichment methods never run on these machines; they run on rFabric's pools.
 
 ## Run the compute script
 
@@ -108,15 +108,8 @@ Omit a pool's `taskTypes`, `name` and `maxCapacity` to take what discovery propo
 | `batch_list_jobs` | it can list Batch jobs in the region |
 | `batch_create_permission` | it may create Batch jobs |
 | `bucket_access` | the storage connection reaches the bucket |
+| `job_image_pull` | rFabric granted the worker service account its pools name read access to its handler images; it fails when no pool names one. Until it passes, jobs fail at the image pull |
 
 ## Images on this target
 
-A trainer, simulator or candidate image is pulled by the worker with a short-lived registry sign-in rFabric issues for that one run, as on rFabric's pools: an image in Google Artifact Registry, this project's own included, or in Amazon ECR needs that project or account connected as a container registry; an image on any other registry host must be publicly readable (`compute-setup`, Container registry access). The worker service account needs no access to that registry.
-
-An enrichment method's image is the image the machine itself starts, as the rfabric-worker service account. To let it pull the project's own Artifact Registry images, referenced by digest, read access is granted once, by the rule of the script (you with a shell, after the user approves; the user otherwise):
-
-```bash
-gcloud projects add-iam-policy-binding <project id> \
-  --member=serviceAccount:rfabric-worker@<project id>.iam.gserviceaccount.com \
-  --role=roles/artifactregistry.reader
-```
+A training, policy, simulation or enrichment image is pulled by the worker with a short-lived registry sign-in rFabric issues for that one run, as on rFabric's pools: an image in Google Artifact Registry, this project's own included, or in Amazon ECR needs that project or account connected as a container registry; an image on any other registry host must be publicly readable (`compute-setup`, Container registry access). The worker service account needs no access to that registry.

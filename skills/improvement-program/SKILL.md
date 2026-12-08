@@ -35,7 +35,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | One published EvaluationProtocol (`evp_...`) per role: `dev`, `validation`, `final`, optional `retention` | see step 1 | `evaluation-definitions` |
 | A published SimSuite (`ssut_...`) for each role whose protocol runs in simulation | the suite runs that protocol | `simulation-suite` |
 | A monthly compute quota with a hard stop | the budget all programs of the Workspace share | `compute-setup` |
-| For level `code`: a Git repository with the trainer and inference code, CI, and a registry the compute pools can pull from | step 3 | `compute-setup` for registry access |
+| For level `code`: a Git repository with the training and policy code, CI, and a registry the compute pools can pull from | step 3 | `compute-setup` for registry access |
 | `rfabric-rsi-agent` connected to the Workspace | rFabric grants it; ask your rFabric contact before you start, with the organization id and the workspace id. A program can be created and checked without it, but stays `paused` | none |
 
 - **Ask the user**:
@@ -61,8 +61,8 @@ Read each one; fix through the named skill what does not hold.
 
 | Read | Must hold | Otherwise |
 | --- | --- | --- |
-| `artifacts.get` (reference) | `payloadClass` `model_release`, same Workspace. For `config`: its Model (`models.get` with `modelId`) has a `checkpointId`, so the agent can reuse the trainer image of the TrainingRun behind it. For `code`: `attestation.sourceRef` is a full commit SHA of the repository, the commit both images were built from | create is refused (422); or the agent proposes no change of that level |
-| `launch-templates.get` | `guardrails.allowedOverrideKeys` contains `image` and every training parameter the agent may tune | the agent skips the program: it sets the trainer image as a launch override |
+| `artifacts.get` (reference) | `payloadClass` `model_release`, same Workspace. For `config`: its Model (`models.get` with `modelId`) has a `checkpointId`, so the agent can reuse the training image of the TrainingRun behind it. For `code`: `attestation.sourceRef` is a full commit SHA of the repository, the commit both images were built from | create is refused (422); or the agent proposes no change of that level |
+| `launch-templates.get` | `guardrails.allowedOverrideKeys` contains `image` and every training parameter the agent may tune | the agent skips the program: it sets the training image as a launch override |
 | `evaluation-protocols.get` per role | `status` `published`; `resultVisibility` `workspace` for `dev`, `validation` and `retention`, `restricted` for `final`; no rollout seed shared between two roles; the `validation` protocol's primary metric has direction `higher_is_better` or `lower_is_better` | create is refused (422) |
 | `sim-suites.get` per simulation role | `status` `published`, `protocolId` equals the role's protocol | create is refused (422) |
 | `workspaces.compute-quota-usage` | `hardStop` `true` and quotas the user accepts as the monthly budget | the agent has no spending limit |
@@ -77,7 +77,7 @@ Tell the user what they are authorizing before they decide:
 
 | The agent may | The agent may not |
 | --- | --- |
-| create Experiments on this program and conclude them | change the program, its roles, protocols, suites or simulator assets |
+| create Experiments on this program and conclude them | change the program, its roles, protocols, suites or sim assets |
 | launch and cancel trainings from the program's LaunchTemplate, within its `guardrails` and the Workspace quota | change the LaunchTemplate or exceed the quota's hard stop |
 | promote the final Checkpoint and register a `model_release` Artifact for the candidate | approve a Model, promote or publish an Artifact, deploy anything |
 | launch simulation suites for `dev`, `validation` and `retention`; cancel superseded jobs | launch or read the `final` role; launch real-robot evaluations |
@@ -88,24 +88,24 @@ Acceptance is not the agent's opinion: fixed code accepts a candidate only when 
 Then settle with the user:
 
 - **Change levels**: Decisions, above.
-- **`frozenPaths`**: globs of repository paths the agent never commits. Propose everything that judges or builds a candidate: the CI script, evaluation and simulator code, packaging scripts, tests, dependency locks. Leave the trainer and inference code open. `*` matches within one path segment, `**` whole segments, `?` one character; no leading `/`.
+- **`frozenPaths`**: globs of repository paths the agent never commits. Propose everything that judges or builds a candidate: the CI script, evaluation and simulation code, packaging scripts, tests, dependency locks. Leave the training and policy code open. `*` matches within one path segment, `**` whole segments, `?` one character; no leading `/`.
 - **`branchPrefix`**: default `rsi/`. Change it only when the repository already uses that prefix.
 
 ### 3. Prepare the repository and its CI
 
 Only for level `code`. The repository must do three things:
 
-1. **Build on push.** On a push to `<branchPrefix><experimentId>`, CI builds the trainer image and the inference image from that commit and pushes both, pinned by digest (`repository@sha256:<64 hex>`; tags are rejected), to a registry the program's compute pools can pull from.
+1. **Build on push.** On a push to `<branchPrefix><experimentId>`, CI builds the training image and the policy image from that commit, each `FROM` the platform image of its kind (`RFABRIC_TRAINING_IMAGE`, `RFABRIC_POLICY_IMAGE`: `rfabric-basics`, Images the user builds), and pushes both, pinned by digest (`repository@sha256:<64 hex>`; tags are rejected), to a registry the program's compute pools can pull from.
 2. **Report to the Experiment.** CI then updates the Experiment's `attributes` with exactly four keys (below) and writes `null` for the ones it does not report. rFabric merges attributes key by key, so the agent's keys stay. On a failed build: the commit, both images `null`, and a short failure summary in the error key. A build whose branch has moved on reports nothing.
-3. **One commit, two images.** The trainer writes everything inference needs into its final checkpoint at paths of its choosing; the inference image reads the same relative paths under `/rfabric/weights`. Both come from one commit, so they change together.
+3. **One commit, two images.** The training command writes everything the policy needs into its final checkpoint at paths of its choosing; the policy image reads the same relative paths under `/rfabric/weights`. Both come from one commit, so they change together.
 
 The report of a successful build, the body of `experiments.update`:
 
 ```json
 { "attributes": {
   "rsi.commit": "<full commit SHA>",
-  "rsi.trainerImage": "<registry>/<trainer>@sha256:<digest>",
-  "rsi.inferenceImage": "<registry>/<inference>@sha256:<digest>",
+  "rsi.trainingImage": "<registry>/<training image>@sha256:<digest>",
+  "rsi.policyImage": "<registry>/<policy image>@sha256:<digest>",
   "rsi.buildError": null
 } }
 ```
@@ -114,7 +114,7 @@ The CI definition must already be in the commit the reference Artifact was built
 
 CI signs in with its own client credential, without a stored secret. Create it (it returns no secret, so it is safe here):
 
-`credentials.create-clients` with `name`, `organizationId`, `workspaceId`, `permissions` `{"training": ["read", "launch"]}` and one entry in `trusts`: the CI provider's `issuer` and `conditions` that pin the repository by its immutable id and the ref to the agent's branches. Keep the returned `clientId` (`rf_svc_...`). `credentials.list-client-trusts` shows the trust and the `audience` its tokens must carry. Issuers and claim names of each provider are in `ci-integration`.
+`credentials.create-clients` with `name`, `organizationId`, `workspaceId`, `permissions` `{"training": ["read", "launch"], "compute": ["read"]}` (`compute` `read` reads the platform images the build starts `FROM`) and one entry in `trusts`: the CI provider's `issuer` and `conditions` that pin the repository by its immutable id and the ref to the agent's branches. Keep the returned `clientId` (`rf_svc_...`). `credentials.list-client-trusts` shows the trust and the `audience` its tokens must carry. Issuers and claim names of each provider are in `ci-integration`.
 
 For GitHub Actions read `github-actions.md` in this skill's directory: the workflow file, the trust values and the branch protection, as one "Your turn" block. For another CI system this skill has no ready pipeline: the job must meet the three requirements above, sign in with the `clientId` as `ci-integration` describes for that system, and report with `rfabric experiment update <experimentId> --data @report.json`.
 
@@ -177,7 +177,7 @@ Then, on the user's go, `improvement-programs.update` with `{"status": "active"}
 | --- | --- |
 | `attributes` `"rsi.changeLevel"`, `"rsi.change"`, `"rsi.parentArtifactId"` | the one change (`config`: one parameter and value; `code`: the planned edit) and the Artifact it must beat |
 | `"rsi.changeCommit"`, `"rsi.changeReview"` | a code change was recorded and reviewed; it is pushed only after an approving review |
-| `"rsi.commit"`, `"rsi.trainerImage"`, `"rsi.inferenceImage"` | the user's CI built the branch |
+| `"rsi.commit"`, `"rsi.trainingImage"`, `"rsi.policyImage"` | the user's CI built the branch |
 | `"rsi.buildError"` | the user's CI failed: the Experiment concludes `inconclusive` |
 | `training-runs.list` with `experimentId` | the candidate's training and its status |
 | `evaluation-jobs.list` with `protocolId` (a role's protocol), newest first | the jobs of that role; the candidate's is the one whose `subjectId` is its Artifact. `evaluation-jobs.report` gives `conclusionStatus` `pass`, `fail` or `inconclusive` |

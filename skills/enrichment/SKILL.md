@@ -38,7 +38,7 @@ To register a method the user builds themselves, read [workspace-method.md](work
   | decide review items | `curation:review` | `member`, `admin`, `owner` |
   | switch off or un-require a required redaction method | `enrichment:requireOverride` | `admin`, `owner` |
 
-- **Needs**: a Dataset whose processing has finished (`dataset-upload`, `dataset-import`, `recording-conversion`). To run a method on the user's own compute: an active compute pool that admits enrichment batches (`compute-setup`).
+- **Needs**: a Dataset whose processing has finished (`dataset-upload`, `dataset-import`, `recording-conversion`). To run a workspace method on the user's own compute: an active compute pool that admits enrichment batches (`compute-setup`).
 - **Ask the user**:
 
   | Input | Why | How to find it or default |
@@ -80,7 +80,7 @@ To register a method the user builds themselves, read [workspace-method.md](work
 | Option | Choose when | Consequence |
 | --- | --- | --- |
 | rFabric's Platform compute (recommended) | no constraint on where data is processed | nothing to set up; `computePoolId` reads null |
-| A pool of the user's own | the data must be processed in their cloud account or on their machines, or they want the compute on their own bill | needs a capable pool (`compute-setup`) and `enrichment:register`; applies to every version of that method in the workspace |
+| Another pool on rFabric's compute | the method needs a larger machine or a GPU, or the organization has a pool of its own on rFabric's compute | needs a capable pool whose target's `placement` is `managed` (`compute-setup`) and `enrichment:register`; applies to every version of that method in the workspace. A platform method never runs on a connected or self-hosted pool (`pool_not_capable`): data that must be processed in the user's own cloud account or on their machines takes a workspace method of their own (`workspace-method.md`) |
 
 ## Steps
 
@@ -97,7 +97,7 @@ Tell the user in one table: method, on or off and at which level, coverage.
 Skip this step for a one-off run on rFabric's compute.
 
 - **Switch**: `enrichment.replace-pass-entries` with `scopeType` (`organization`, `workspace`, `dataset`), `scopeId`, `enricher`, `enabled`, and optionally `required`, `enricherVersion` (a pin; omit for the latest), `ordinal`, `parameters`. The narrowest entry wins: dataset, then workspace, then organization, then the method's own default. `enrichment.delete-pass-entries` removes an entry so the scope inherits again; `enrichment.list-pass-entries` shows what is set directly at a scope.
-- **Placement**: `compute-pools.list` to find a pool whose `status` is `active`, whose `taskTypes` contain `"enrichment.batch"` and whose `capabilities` fit the method's `resourceClass` and `maxRuntimeS`; the organization's or workspace's own pools and pools with `offered` true qualify. Then `enricher-placements.create` with `workspaceId`, `enricher`, `computePoolId`. A workspace has one placement per method: change it with `enricher-placements.update`, return to Platform compute with `enricher-placements.delete`. The method's image, settings and machine size stay those of the method.
+- **Placement**: `compute-pools.list` to find a pool whose `status` is `active`, whose `taskTypes` contain `"enrichment.batch"` and whose `capabilities` fit the method's `resourceClass` and `maxRuntimeS`; only pools on rFabric's compute qualify (`compute-targets.get` with the pool's `computeTargetId`: `placement` `managed`), the organization's or workspace's own and those with `offered` true. Then `enricher-placements.create` with `workspaceId`, `enricher`, `computePoolId`. A workspace has one placement per method: change it with `enricher-placements.update`, return to Platform compute with `enricher-placements.delete`. The method's image, settings and machine size stay those of the method.
 
 Say before the call what will run automatically from now on, and on whose compute.
 
@@ -226,7 +226,7 @@ Each belongs to the same workflow; describe it before use.
 | `VALIDATION_ERROR` (422), message `dataset_not_ready` | a dataset in scope is still processing (`details` lists them) | wait for its import to finish, then launch |
 | `invalid_enricher_parameters` (400) | `parameters` do not match the method's `parametersSchema`, or name a method the run does not include | fix the path named in `details` |
 | `VALIDATION_ERROR` (422) on a pass entry, `details` has `requiredBy` | a wider scope requires the method; it cannot be relaxed here | change the entry at the scope in `requiredBy`, with `enrichment:requireOverride` for a redaction method |
-| `pool_not_capable` (422) | the pool does not admit enrichment batches or is too small; `details` names the `resourceClass` and `maxRuntimeS` checked | pick a larger pool or add the task type (`compute-setup`) |
+| `pool_not_capable` (422) | the pool does not admit enrichment batches or is too small (`details` names the `resourceClass` and `maxRuntimeS` checked), or a platform method was placed on a pool outside rFabric's compute (`details` `placement`) | pick a larger pool or add the task type (`compute-setup`) |
 | `enricher_not_platform` (422) on a placement | placements apply to platform methods only | move a workspace method with `enrichment.update-enrichers` |
 | `enricher_placement_exists` (409) | the workspace already places this method | `enricher-placements.update` on the existing one |
 | `enricher_not_placed` (422) on a job create or resume | the method has no pool or no image | set them, then retry |

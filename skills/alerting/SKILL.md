@@ -150,7 +150,7 @@ A MetricAlertRule watches one metric series of every run of one Experiment, afte
 2. Say who will be notified (Who gets an alert), then `metric-alert-rules.create` with `experimentId`, `name` (the alert's title), `predicate` and `severity` (`warning` unless set). Fewer values than the window (twice the window for `change`) never fire.
 3. Read back with `metric-alert-rules.list` (query `experimentId`). Change or pause one with `metric-alert-rules.update` (`enabled` false); remove it with `metric-alert-rules.delete`.
 
-Training code can raise an alert itself: `alert(title, text, severity)` of the trainer library on rFabric compute (`training-run`), or `training-runs.alerts` for a run trained elsewhere (`external-training-run`).
+Training code can raise an alert itself: `alert(title, text, severity)` of the training library `rfabric-training` on rFabric compute (`training-run`), or `training-runs.alerts` for a run trained elsewhere (`external-training-run`).
 
 ## Alerts in a Slack channel
 

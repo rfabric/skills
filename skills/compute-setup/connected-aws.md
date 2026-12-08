@@ -7,7 +7,7 @@ Before the grant, have ready:
 - the region (an AWS region such as `eu-west-2`); a grant covers one region;
 - a verified storage connection to an S3 bucket in the same account with `writable` `true` (`storage-connection`, write access on the hand-built role): the target keeps task inputs, outputs, checkpoints and logs there, unless the workspace has a data storage of its own, which wins; rFabric signs the workers' transfers with that connection's grant;
 - a VPC in that region with private subnets that reach the internet through a NAT gateway: the stack asks for them and creates no network of its own;
-- pull access to rFabric's handler images for this AWS account: every job starts one, and the account may pull them only after rFabric grants it, an rFabric operator step at onboarding. Send your rFabric contact the 12-digit AWS account ID before you start; until the grant, jobs fail at the image pull. Running rFabric's own enrichment methods on these machines needs a second grant of the same kind: ask for it too.
+- rFabric's handler images need nothing from you: every job starts one, from rFabric's distribution registry, and rFabric grants this AWS account pull on them itself when the target is verified (the check `job_image_pull`), and removes the grant when the target is disabled or deleted. rFabric's own enrichment methods never run on these machines; they run on rFabric's pools.
 
 ## Your turn: create the compute stack
 
@@ -31,7 +31,7 @@ Creates, all in your account:
 - one IAM role, <aws.roleName>, that only rFabric's AWS account <aws.rfabricAccountId> can assume, and only with the External ID <externalId>.
   It can submit, describe and stop jobs on the Batch resources of this stack, read service quotas and read the worker log group. It cannot read your data.
 - AWS Batch compute environments (Spot and on-demand), job queues and job definitions for the instance types you chose. Idle capacity scales to zero.
-  The job definitions mount the host Docker socket: training and simulation run your trainer, simulator and candidate images as separate containers on the machine.
+  The job definitions mount the host Docker socket: training, simulation and enrichment run your training, policy, simulation and enrichment images as separate containers on the machine.
 - a worker role limited to the bucket prefix, with no registry permission, a security group with HTTPS-only egress, and a log group for worker logs (kept 30 days).
 Cost: you pay AWS for the instances while jobs run. Nothing runs while no rFabric task is waiting.
 Undo: delete the stack rFabric-Compute-<region> (CloudFormation, region <region>). Running jobs stop; the role, queues and capacity are removed.
@@ -74,7 +74,7 @@ Register (`provider-credentials.create`, needs `compute:administer`):
 
 `provider-credentials.compute-resources` with `query` `{"region": "<region>"}`. On AWS each pool's `key` is its job queue ARN, `backend` is `aws_batch`, and the proposed `taskTypes` follow the pool class: GPU queues are proposed for training and simulation attempts, CPU queues for enrichment and generation.
 
-Training and simulation need the host Docker socket, so a GPU queue is proposed for them only when its job definitions mount it, which the connected stack (the CloudFormation template above, or rFabric's OpenTofu module) provides. A stack without the mount is offered neither, and `compute-targets.connect` refuses such a pool for them (422; the message names the pool). The stack must be updated: the user updates the stack rFabric-Compute-<region> with the current template, whose address is the `templateURL` parameter of `aws.quickCreateUrl`; then call `provider-credentials.compute-resources` again.
+Training, simulation and enrichment need the host Docker socket, so a queue is proposed for them only when its job definitions mount it, which the connected stack (the CloudFormation template above, or rFabric's OpenTofu module) provides. A stack without the mount is offered none of them, and `compute-targets.connect` refuses such a pool for them (422; the message names the pool and the task type). The stack must be updated: the user updates the stack rFabric-Compute-<region> with the current template, whose address is the `templateURL` parameter of `aws.quickCreateUrl`; then call `provider-credentials.compute-resources` again.
 
 `compute-targets.connect`:
 
@@ -110,10 +110,10 @@ Training and simulation need the host Docker socket, so a GPU queue is proposed 
 | `pass_worker_role` | it may hand the worker role to jobs |
 | `read_quota` | it can read the account's service quotas |
 | `bucket_access` | the storage connection reaches the bucket |
+| `job_image_pull` | rFabric granted this account pull on its handler images; until it passes, jobs fail at the image pull |
 
 A failing check after a stack change: the user updates the stack, then `compute-targets.verify`.
 
 ## Images on this target
 
-- A trainer, simulator or candidate image is pulled by the worker with a short-lived registry sign-in rFabric issues for that one run, as on rFabric's pools: an image in Amazon ECR, this account's own included, or in Google Artifact Registry needs that account or project connected as a container registry; an image on any other registry host must be publicly readable (`compute-setup`, Container registry access).
-- An enrichment method's image is the image the machine itself starts: the stack lets the machines pull every repository of this account's own ECR, so it belongs there, referenced by digest.
+- A training, policy, simulation or enrichment image is pulled by the worker with a short-lived registry sign-in rFabric issues for that one run, as on rFabric's pools: an image in Amazon ECR, this account's own included, or in Google Artifact Registry needs that account or project connected as a container registry; an image on any other registry host must be publicly readable (`compute-setup`, Container registry access).

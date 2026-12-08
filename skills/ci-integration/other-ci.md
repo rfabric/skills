@@ -6,7 +6,7 @@ Read this for Jenkins, CircleCI, Buildkite, Azure Pipelines or any CI other than
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| `rfabric run <section> <name>` on rfabric.yaml | the repository is on GitHub, GitLab or Bitbucket and connected (main file, steps 1 to 5), with CI elsewhere | the job sends the working tree, builds what rFabric holds no proven build of, pushes with the job's registry login, and runs the entry; `--wait --output json` gives the result |
+| `rfabric run <section> <name>` on rfabric.yaml | the repository is on GitHub, GitLab or Bitbucket and connected (main file, steps 1 to 5), with CI elsewhere | the job sends the working tree, builds what rFabric holds no proven build of, pushes (to rFabric's registry with a registry sign-in the CLI requests, to any other registry with the job's own registry login), and runs the entry; `--wait --output json` gives the result |
 | `rfabric sim run` and `rfabric training run` on published definitions | the repository is hosted elsewhere | the job launches a published suite or launch template on the image it built; definitions are kept in rFabric (`simulation-suite`, `training-run`) |
 
 ## How it signs in

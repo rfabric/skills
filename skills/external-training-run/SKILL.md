@@ -6,7 +6,7 @@ description: >-
 
 # Record a run trained outside rFabric
 
-The user ends up with a TrainingRun (`run_...`) that rFabric did not execute but knows in full: what it trained on, how it went, and its Checkpoint (`ckpt_...`) with bytes rFabric stores and has verified. A run whose compute config names no image is never started by rFabric: the trainer, or you on its behalf, reports to it. The run belongs to an Experiment (`exp_...`); each checkpoint file travels through one UploadSession (`ups_...`). Optionally the run also carries media (images, video, audio, histograms, point clouds, plots at a training step) and run outputs (`tro_...`, result files such as an exported policy).
+The user ends up with a TrainingRun (`run_...`) that rFabric did not execute but knows in full: what it trained on, how it went, and its Checkpoint (`ckpt_...`) with bytes rFabric stores and has verified. A run whose compute config names no image is never started by rFabric: the training code, or you on its behalf, reports to it. The run belongs to an Experiment (`exp_...`); each checkpoint file travels through one UploadSession (`ups_...`). Optionally the run also carries media (images, video, audio, histograms, point clouds, plots at a training step) and run outputs (`tro_...`, result files such as an exported policy).
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -15,17 +15,17 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | # | Step | Who | Operations | Wait |
 | --- | --- | --- | --- | --- |
 | 1 | Create the TrainingRun | agent | `experiments.list`, `training-runs.create` | none |
-| 2 | Report status, metrics and logs | agent, or the user's trainer | `training-runs.status`, `training-runs.create-metrics`, `training-runs.create-logs` | the training itself |
+| 2 | Report status, metrics and logs | agent, or the user's training code | `training-runs.status`, `training-runs.create-metrics`, `training-runs.create-logs` | the training itself |
 | 3 | Close the run | agent | `training-runs.status` | none |
 | 4 | Register the Checkpoint | agent | `checkpoints.create` | none |
 | 5 | Upload its bytes | agent, from the machine that holds the files | `checkpoints.upload`, `checkpoints.upload-sessions`, `checkpoints.upload-sessions-parts`, `checkpoints.upload-sessions-complete` | per file: assembly and a SHA-256 check |
 | 6 | Confirm verification | agent | `checkpoints.get`, `checkpoints.download-url` | rFabric digests every file again; report after 10 minutes |
 | 7 | Export the record | agent | `training-runs.reproducibility-export`, `training-runs.export` | none |
-| 8 | Media, run outputs and alerts (optional) | agent, or the user's trainer | `training-runs.create-media`, `training-runs.create-outputs`, their upload session operations, `training-runs.alerts` | per file: assembly and a SHA-256 check |
+| 8 | Media, run outputs and alerts (optional) | agent, or the user's training code | `training-runs.create-media`, `training-runs.create-outputs`, their upload session operations, `training-runs.alerts` | per file: assembly and a SHA-256 check |
 
 Order matters in two places: metrics and logs are refused once the run is closed, so step 3 comes after the last metric; run outputs are accepted until 1 hour after the run closed. Checkpoints can be registered from the first in-flight report on, also after the run is closed.
 
-A Python trainer can do steps 1 to 3 and 8 by itself with `TrainingHarness` of the SDK `rfabric-sdk` (`log_media`, `register_output`, `alert`): then you only read what arrives.
+Python training code can do steps 1 to 3 and 8 by itself with `TrainingHarness` of the SDK `rfabric-sdk` (`log_media`, `register_output`, `alert`): then you only read what arrives.
 
 The SDK writes nothing to an experiment tracker. A run recorded here reaches Weights & Biases (W&B) through a mirror rule with training runs and checkpoints, which copies its config, metric history, summary, logs and checkpoints once it is reported (`training-run`, its experiment tracker file, steps 6 to 8).
 
@@ -46,11 +46,11 @@ The SDK writes nothing to an experiment tracker. A run recorded here reaches Wei
 
 | Input | Why | How to find it or default |
 | --- | --- | --- |
-| Where it trains and who reports | decides whether you report or their trainer does | default: you report from what they give you |
+| Where it trains and who reports | decides whether you report or their training code does | default: you report from what they give you |
 | Parameters of the run | `config`, the heart of the record | their training command or config file |
 | Data it trains on | binds the run to frozen data | `dataset-versions.list`; none when the data is not in rFabric |
 | Code version, seed, base weights | reproducibility; frozen at the first report | their git commit and whether the tree was clean; the seed; a Model id or an external reference with its hash |
-| Checkpoint directory and its step | what to register and upload | the trainer's output directory |
+| Checkpoint directory and its step | what to register and upload | the training code's output directory |
 
 ## Decisions
 
@@ -116,9 +116,9 @@ A run that already finished is reported the same way, late: `running` with its r
 
 - Retention, unless the workspace changed it: metric points 365 days, log lines 90 days, sensitive log lines 30 days. A run whose Checkpoint was promoted to a Model keeps all of it.
 - Limits per run, read from `ingestionLimits` on `training-runs.get` (`limit` and `used`): metric points per minute (30,000 unless the workspace set another), distinct metric series (10,000), and the size of one log line or one entry of a status report's `metrics` (65,536 bytes). A batch over a limit is refused whole and nothing of it is stored (Problems).
-- A distributed trainer that puts `worker` on its points and reports a series named `throughput` can be diagnosed with `training-runs.worker-summary`: mean throughput per worker, `stragglers` (below 80% of the mean), `desync` (latest steps more than 10 apart).
+- Distributed training code that puts `worker` on its points and reports a series named `throughput` can be diagnosed with `training-runs.worker-summary`: mean throughput per worker, `stragglers` (below 80% of the mean), `desync` (latest steps more than 10 apart).
 - Read back what arrived: `training-runs.get` (with `metricSummaries`: per series `last`, `min`, `max`, `mean` and `direction`), `training-runs.list-metrics`, `training-runs.list-logs`, `training-runs.transitions`.
-- A trainer that reports by itself runs the CLI commands at the end, in a terminal where the user is signed in.
+- Training code that reports by itself runs the CLI commands at the end, in a terminal where the user is signed in.
 
 ### 3. Close the run
 
@@ -157,7 +157,7 @@ A verified Checkpoint cannot be uploaded again. To replace its bytes, register a
 
 ### 7. Export the record
 
-- `training-runs.reproducibility-export` returns `document` (`config`, `datasetVersionIds`, `simAssetVersionIds`, `codeVersion`, `ci` (the CI build that launched the run, null for this run), `image` (the trainer image, null without one), `baseModelId`, `randomSeed`, `environment`, `metrics`, `provenanceMix`, `consumedManifestChecksum`, `runId`, `exportedAt`, `schemaVersion`) and `signature`, a base64 HMAC-SHA256 over the document's JSON. Hand both over together and unchanged: any edit to the document breaks the signature.
+- `training-runs.reproducibility-export` returns `document` (`config`, `datasetVersionIds`, `simAssetVersionIds`, `codeVersion`, `ci` (the CI build that launched the run, null for this run), `image` (the training image, null without one), `baseModelId`, `randomSeed`, `environment`, `metrics`, `provenanceMix`, `consumedManifestChecksum`, `runId`, `exportedAt`, `schemaVersion`) and `signature`, a base64 HMAC-SHA256 over the document's JSON. Hand both over together and unchanged: any edit to the document breaks the signature.
 - `training-runs.export` returns the run's stored fields and every metric point in one answer. It can be large; save it to a file instead of printing it.
 
 ### 8. Media, run outputs and alerts
@@ -211,7 +211,7 @@ A W&B project import keys each run by its W&B run id. To bring the same project 
 | Signal | What it means | Do |
 | --- | --- | --- |
 | `CONFLICT` (409), "Transition ... is not allowed" | the report does not follow the allowed moves | read the run's `status`; report `running` before `completed` |
-| `CONFLICT` (409), "is terminal" | the run is closed, or someone cancelled it in rFabric | a cancelled run stays cancelled: tell the user to stop their trainer, rFabric cannot stop a process it does not run |
+| `CONFLICT` (409), "is terminal" | the run is closed, or someone cancelled it in rFabric | a cancelled run stays cancelled: tell the user to stop their training code, rFabric cannot stop a process it does not run |
 | `CONFLICT` (409), `reason` `idempotency_conflict` in `details` | a `reportId` or `batchId` was reused with other content | send it under a fresh id |
 | `CONFLICT` (409), `reason` `run_terminal` in `details` | metrics or logs sent to a closed run, or a run output more than 1 hour after it closed | nothing to do; next time send them before step 3 |
 | `VALIDATION_ERROR` (422) with `offendingIndexes` in `details` | metric points with a value that is not a finite number | drop or fix those points and resend under another `batchId` |
@@ -238,7 +238,7 @@ A W&B project import keys each run by its W&B run id. To bring the same project 
 ## Done when
 
 - [ ] `training-runs.get` shows the run `completed` or `failed` with `startedAt`, `completedAt` and the summary `metrics`.
-- [ ] `training-runs.list-metrics` returns the series the trainer produced.
+- [ ] `training-runs.list-metrics` returns the series the training code produced.
 - [ ] `checkpoints.get` shows `storageState` `verified` and a `contentHash`.
 - [ ] `checkpoints.download-url` lists every uploaded file.
 - [ ] The final report names the run, the Checkpoint, its `contentHash`, and where the exported record was saved if the user asked for one.

@@ -1,0 +1,4 @@
+# Error codes the API answers that its error-code catalog (/api/contract/error-codes) does not list.
+# Each line goes once the API registers the code; the tests fail while a listed code is in the catalog.
+# lineage.get answers 400 invalid_id for a root id that is not a lineage-bearing entity id.
+invalid_id

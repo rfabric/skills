@@ -1,15 +1,15 @@
 ---
-name: simulator-setup
+name: simulation-setup
 description: >-
-  A simulator a workspace can run - a published adapter profile on a platform simulator image or on your own image, plus the published sim assets its scenarios load, optionally as a sim asset pack. Use when asked to set up or add a simulator (MuJoCo, Gazebo, Isaac Sim), clone, publish or retire an adapter profile, pin a simulator image, register scenes, objects or a pack, or validate, trace or deprecate a sim asset version. Not for building scenes or robot models - `sim-asset-build`; not for compute pools - `compute-setup`.
+  A simulation a workspace can run - a published adapter profile on a platform simulation image or on your own simulation image, plus the published sim assets its scenarios load, optionally as a sim asset pack. Use when asked to set up simulation (MuJoCo, Gazebo, Isaac Sim), clone, publish or retire an adapter profile, build a simulation image or a simulation program, register scenes, objects or a pack, or validate, trace or deprecate a sim asset version. Not for building scenes or robot models - `sim-asset-build`; not for compute pools - `compute-setup`.
 ---
 
-# Set up a simulator
+# Set up simulation
 
 The user ends up with everything a simulated scenario pins, published and reproducible:
 
-- **SimAdapterProfile** (`sapf_...`): how a simulator and the candidate run for one simulation attempt: the `adapter` (`gazebo`, `mujoco`, `isaac-sim`), the simulator image pinned by digest, commands, resources, transport and capabilities. A **platform profile** is one rFabric maintains (`isSystemManaged` true, no workspace), readable from every workspace.
-- **Platform simulator image**: rFabric's image for one adapter. It runs the default simulator program, which loads a staged world and robot and runs a mission described as data, so most users build no image.
+- **SimAdapterProfile** (`sapf_...`): how the simulation and the candidate run for one simulation attempt: the `adapter` (the engine: `gazebo`, `mujoco`, `isaac-sim`), the simulation image pinned by digest (`image` under `simulation` in its `spec`), commands, resources, transport and capabilities. A **platform profile** is one rFabric maintains (`isSystemManaged` true, no workspace), readable from every workspace.
+- **Platform simulation image** (`rfabric-simulation-<adapter>`): rFabric's image for one engine. It runs the default simulation program, which loads a staged world and robot and runs a mission described as data, so most users build no image. A **simulation image** is the user's own image built `FROM` it, holding a simulation program of their own (`rfabric-basics`, Images the user builds).
 - **SimAsset** (`sma_...`) and **SimAssetVersion** (`smav_...`): a named scene, object or robot description, and its immutable content.
 - **SimAssetPack** (`smpk_...`) and its versions (`smpv_...`): a named, versioned set of published sim asset versions, each under a role.
 
@@ -19,9 +19,9 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 
 | # | Step | Who | Operations | Wait |
 | --- | --- | --- | --- | --- |
-| 1 | Pick the simulator and the route | agent, user decides | `sim-adapter-profiles.list` | - |
-| 2 | Build and push a simulator image (customer image only) | agent with a shell; otherwise user, in a terminal with Docker | - | the image build and push |
-| 3 | Register the adapter profile (clone or customer image) | agent | `sim-adapter-profiles.clone`, `sim-adapter-profiles.create`, `sim-adapter-profiles.update` | - |
+| 1 | Pick the engine and the route | agent, user decides | `sim-adapter-profiles.list` | - |
+| 2 | Build and push a simulation image (simulation image only) | agent with a shell; otherwise user, in a terminal with Docker | - | the image build and push |
+| 3 | Register the adapter profile (clone or simulation image) | agent | `sim-adapter-profiles.clone`, `sim-adapter-profiles.create`, `sim-adapter-profiles.update` | - |
 | 4 | Publish the profile | agent | `sim-adapter-profiles.publish` | - |
 | 5 | Register the sim assets | agent | `sim-assets.list`, `sim-assets.create`, `sim-assets.create-versions`, `sim-assets.versions-publish` | upload, then validation of each version |
 | 6 | Validate the versions | agent | `sim-assets.versions-list`, `sim-assets.versions-validate`, `operations.get` | validation Operation |
@@ -46,15 +46,14 @@ With a platform profile used as it is, steps 2 to 4 do not apply.
 - **Needs**:
   - A compute pool that runs simulation attempts (task type "sim.attempt"): `compute-setup`.
   - A robot model (a `robot_description` sim asset version): `sim-asset-build` (its robot models file).
-  - Customer image only: Docker with buildx on the user's machine, and a container registry the pool can pull from (`customer-image.md` lists what each kind of pool can pull).
-  - Customer image only: pull access to the platform simulator image: rFabric grants it to your registry account; ask your rFabric contact before you start.
+  - Simulation image only: Docker with buildx and the `rfabric` CLI signed in on the user's machine, so Docker can pull the platform simulation image (`rfabric-basics`, Images the user builds), and a container registry the pool can pull from (`simulation-image.md` lists what each kind of pool can pull).
 - **Ask the user**:
 
 | Input | Why | How to find it or default |
 | --- | --- | --- |
-| Simulator engine | selects the `adapter` | MuJoCo when they have an MJCF scene, Gazebo for SDF worlds and ROS 2 stacks, Isaac Sim for OpenUSD scenes and RTX rendering |
-| How the candidate talks to the simulator | selects the transport | `policy-bridge/1` unless their software is a ROS 2 stack (Decisions) |
-| Whether the default simulator program can run their mission | platform image or customer image | default yes; no when the task needs simulator code of their own |
+| Engine | selects the `adapter` | MuJoCo when they have an MJCF scene, Gazebo for SDF worlds and ROS 2 stacks, Isaac Sim for OpenUSD scenes and RTX rendering |
+| How the candidate talks to the simulation | selects the transport | `policy-bridge/1` unless their software is a ROS 2 stack (Decisions) |
+| Whether the default simulation program can run their mission | platform simulation image or a simulation image of their own | default yes; no when the task needs a simulation program of their own |
 | World and object files, with their licence | sim assets | local files, or a build from `sim-asset-build` |
 
 ## Decisions
@@ -63,17 +62,17 @@ With a platform profile used as it is, steps 2 to 4 do not apply.
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| Platform profile as it is (recommended) | the default simulator program can run the mission, and the profile's resources and timeouts fit | nothing to build or publish; scenarios pin the platform profile version by id |
+| Platform profile as it is (recommended) | the default simulation program can run the mission, and the profile's resources and timeouts fit | nothing to build or publish; scenarios pin the platform profile version by id |
 | Clone of a platform profile | same image, other resources, GPUs, deadlines, timeouts or candidate command | a draft the workspace owns, edits and publishes; later platform versions do not reach it |
-| Customer simulator image | the task needs simulator code of its own (a simulator program) | the user builds, pushes and maintains an image, and the pool needs pull access to its registry |
-| A `simulators` entry of rfabric.yaml (recommended for a customer image in a connected repository) | the program lives in a repository connected with `ci-integration` | `simulators: {arena: {build: ./simulator, adapter: mujoco}}` (optional `program`, `cpu`, `memory`, `gpu`): rFabric builds the image, reads its declaration (`rfabric-simulator describe`) and on merge publishes a profile of that name, starting from the platform profile of the adapter; an evaluation names it with `simulator: arena`. A declared program, adapter or kind that differs from the entry is refused (`declaration_mismatch`) |
+| Simulation image of their own | the task needs a simulation program of its own | the user builds, pushes and maintains an image `FROM` the platform simulation image, and the pool needs pull access to its registry |
+| A `simulation` entry of rfabric.yaml (recommended for a simulation image in a connected repository) | the program lives in a repository connected with `ci-integration` | `simulation: {arena: {build: ./simulation, adapter: mujoco}}` (optional `program`, `cpu`, `memory`, `gpu`): rFabric builds the image `FROM` the platform simulation image of the adapter (build argument `RFABRIC_SIMULATION_MUJOCO_IMAGE` for `mujoco`), reads its declaration (`rfabric-simulation describe`) and on merge publishes a profile of that name, starting from the platform profile of the adapter; an evaluation names it with `simulation: arena`. A declared program, adapter or kind that differs from the entry is refused (`declaration_mismatch`). `rfabric init --starter simulation` writes a working one |
 
 **Which transport** (a profile has exactly one)
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| `policy-bridge/1` (recommended) | the candidate is a policy or controller stepped by the simulator | lockstep: physics advances only when an action arrives, so a run is repeatable |
-| `ros2` | the candidate is a ROS 2 Jazzy stack | the simulator publishes the clock and runs free at a real-time factor: not lockstep, not deterministic |
+| `policy-bridge/1` (recommended) | the candidate is a policy or controller stepped by the simulation | lockstep: physics advances only when an action arrives, so a run is repeatable |
+| `ros2` | the candidate is a ROS 2 Jazzy stack | the simulation publishes the clock and runs free at a real-time factor: not lockstep, not deterministic |
 
 | Adapter | Runs on | Platform profile slugs |
 | --- | --- | --- |
@@ -85,7 +84,7 @@ The `local-process` adapter is reserved to rFabric: creating, editing, cloning o
 
 ## Steps
 
-### 1. Pick the simulator and the route
+### 1. Pick the engine and the route
 
 1. `workspaces.list`, then `sim-adapter-profiles.list` with `query` `{"workspaceId": "wks_...", "status": "published"}`: the workspace's own profiles and the platform profiles together. `{"isSystemManaged": true, "adapter": "mujoco", "status": "published", "sort": "version:desc"}` lists only platform profiles of one adapter.
 2. A slug has one row per version. Use the highest `version` of the slug; its `id` is what a scenario pins.
@@ -93,44 +92,44 @@ The `local-process` adapter is reserved to rFabric: creating, editing, cloning o
 
 | Field | Tells the user |
 | --- | --- |
-| simulator `image` | the exact image every attempt runs, pinned by digest |
-| `capabilities`: `programs` | `default/1` means the default simulator program: missions are data, no simulator code |
-| `capabilities`: `formats` (`world`, `robot`) | the sim asset formats this simulator loads; a scenario with another format is refused at publish |
+| `simulation` `image` | the exact image every attempt runs, pinned by digest; on a platform profile it is the platform simulation image of the engine, the one a simulation image builds `FROM` |
+| `capabilities`: `programs` | `default/1` means the default simulation program: missions are data, no simulation code |
+| `capabilities`: `formats` (`world`, `robot`) | the sim asset formats this simulation loads; a scenario with another format is refused at publish |
 | `capabilities`: `embodiment` | the action targets, control modes, state quantities, cameras and sensors a robot's embodiment may use |
 | `transport` | `policy-bridge/1` or `ros2` |
-| simulator `faultArgv` keys | the fault kinds a scenario may inject |
-| simulator and `autonomy` `resources` and `gpus` | the machine one attempt needs: both containers run on one machine, so vCPU, memory and GPUs add up |
+| `simulation` `faultArgv` keys | the fault kinds a scenario may inject |
+| `simulation` and `autonomy` `resources` and `gpus` | the machine one attempt needs: both containers run on one machine, so vCPU, memory and GPUs add up |
 | `realTimeFactorMax` | fastest simulated-to-wall speed; a launch estimates each case at `limits.missionSimS` / `realTimeFactorMax` + 120 seconds of worker time |
 
 4. State the route (Decisions) and the plan. A workspace profile that already fits needs no new one.
 
-Done when: the user has chosen the adapter, the transport and one of the three routes, and for a platform profile you hold its `id`.
+Done when: the user has chosen the engine, the transport and one of the routes, and for a platform profile you hold its `id`.
 
-### 2. Build and push a simulator image (customer image only)
+### 2. Build and push a simulation image (simulation image only)
 
-Read `customer-image.md` in this skill's directory and fill in its block. With a shell, run its commands yourself after the user approves; without one, hand it over as a "Your turn" block. It ends with an image reference `<registry>/<repository>@sha256:<64 hex>` and the image's declaration.
+Read `simulation-image.md` in this skill's directory and fill in its block. With a shell, run its commands yourself after the user approves; without one, hand it over as a "Your turn" block. It ends with an image reference `<registry>/<repository>@sha256:<64 hex>` and the image's declaration.
 
 Done when: you hold the digest reference and the declaration.
 
 ### 3. Register the adapter profile
 
-**Clone** (also the usual start for a customer image): `sim-adapter-profiles.clone` with `pathParameters` `{"id": "<platform profile id>"}` and body `{"workspaceId": "wks_..."}`. It returns a `draft` in the workspace with the source's `slug` and the next `version` for that slug. A clone cannot be renamed to another slug.
+**Clone** (also the usual start for a simulation image): `sim-adapter-profiles.clone` with `pathParameters` `{"id": "<platform profile id>"}` and body `{"workspaceId": "wks_..."}`. It returns a `draft` in the workspace with the source's `slug` and the next `version` for that slug. A clone cannot be renamed to another slug.
 
-**With a slug of its own**: `sim-adapter-profiles.create` with `workspaceId`, `slug`, `name`, `adapter`, `adapterVersion`, `realTimeFactorMax` and the whole `spec`; `customer-image.md` has a body.
+**With a slug of its own**: `sim-adapter-profiles.create` with `workspaceId`, `slug`, `name`, `adapter`, `adapterVersion`, `realTimeFactorMax` and the whole `spec`; `simulation-image.md` has a body.
 
 Then edit the draft with `sim-adapter-profiles.update`. `spec` is one field: send the complete `spec` you read, with your changes, never a fragment.
 
 | Change | Field | Rule |
 | --- | --- | --- |
-| Customer image | simulator `image`, `argv` | `image` is `<registry>/<repository>@sha256:<64 hex>`; `argv` starts the program: `["rfabric-simulator", "run", "--program", "<module>:<Class>"]` |
-| What the image supports | `capabilities` | the `capabilities` of the declaration the image printed, or no `capabilities` at all when it declares nothing (`customer-image.md`); never keep the platform profile's document for another program |
-| Label of the simulator build | `adapterVersion` | free text, for example the engine or program version |
-| Machine size | simulator and `autonomy` `resources` (`vcpu`, `memoryMiB`), `gpus`; `preflight` `minDiskFreeGb` | the sum must fit one machine of a pool that runs simulation attempts (step 8) |
+| Simulation image | `simulation` `image`, `argv` | `image` is `<registry>/<repository>@sha256:<64 hex>`; `argv` stays `["rfabric-simulation", "run"]` when the image sets `RFABRIC_SIMULATION_PROGRAM` (as the Dockerfile of `simulation-image.md` does), else `["rfabric-simulation", "run", "--program", "<module>:<Class>"]` |
+| What the image supports | `capabilities` | the `capabilities` of the declaration the image printed, or no `capabilities` at all when it declares nothing (`simulation-image.md`); never keep the platform profile's document for another program |
+| Label of the simulation build | `adapterVersion` | free text, for example the engine or program version |
+| Machine size | `simulation` and `autonomy` `resources` (`vcpu`, `memoryMiB`), `gpus`; `preflight` `minDiskFreeGb` | the sum must fit one machine of a pool that runs simulation attempts (step 8) |
 | Slow candidate (large model) | `transport` `actionTimeoutS`, `clockStallS`, `deadlines` | under `policy-bridge/1`, `clockStallS` must be greater than `actionTimeoutS` |
-| Speed | `realTimeFactorMax` | set it to what the simulator reaches; it only sizes the worker-hour estimate |
-| Environment variables | simulator and `autonomy` `env` | never `ROS_DOMAIN_ID`, `ROS_AUTOMATIC_DISCOVERY_RANGE`, `ROS_STATIC_PEERS`, `RMW_IMPLEMENTATION`, `FASTDDS_BUILTIN_TRANSPORTS`, `RFABRIC_SIMULATOR_STATE_DIR`: rFabric sets them |
+| Speed | `realTimeFactorMax` | set it to what the simulation reaches; it only sizes the worker-hour estimate |
+| Environment variables | `simulation` and `autonomy` `env` | never `ROS_DOMAIN_ID`, `ROS_AUTOMATIC_DISCOVERY_RANGE`, `ROS_STATIC_PEERS`, `RMW_IMPLEMENTATION`, `FASTDDS_BUILTIN_TRANSPORTS`, `RFABRIC_SIMULATION_STATE_DIR`: rFabric sets them |
 
-The profile never names the candidate image: the candidate is what a launch evaluates.
+The profile never names the policy image: the candidate is what a launch evaluates.
 
 Done when: `sim-adapter-profiles.get` shows the draft with the intended `spec`.
 
@@ -201,7 +200,7 @@ Done when: the pack version's `status` is `published`.
 2. `compute-pools.list`: an `active` pool whose `taskTypes` include "sim.attempt" and whose `capabilities` cover the profile's summed vCPU, memory, GPUs and disk. None: a launch will answer `no_capable_pool`; send the user to `compute-setup`.
 3. `compute-handler-images.list` with `query` `{"taskType": "sim.attempt"}`: the handler image rFabric runs each simulation attempt with. Its `imageDigest` and the profile `id` are what a pool qualification records for a gating suite (`compute-setup`).
 4. Each sim asset version: `published`, the format is in the profile's `capabilities`, and its `qualification` fits the suite (step 5).
-5. Tell the user what is not proven yet: nothing has pulled the simulator image. The first proof is the image check of a suite preflight (`simulation-suite`).
+5. Tell the user what is not proven yet: nothing has pulled the simulation image. The first proof is the image check of a suite preflight (`simulation-suite`).
 
 Report the profile id and version, each sim asset version id with its qualification, and the pack version id.
 
@@ -218,11 +217,11 @@ Report the profile id and version, each sim asset version id with its qualificat
 | 403 on clone, create or update | the user lacks `evaluationDefinition:author` | name the permission; an organization admin grants it |
 | 403 on publish or deprecate of a profile | the user lacks `evaluationDefinition:publish`, or the profile is a platform profile | an admin or owner publishes; a platform profile is changed only through a clone |
 | `adapter_reserved` (422) | the profile's adapter is `local-process` | use `gazebo`, `mujoco` or `isaac-sim` |
-| `image_not_pinned` (422) on publish | the simulator `image` is a tag | use the digest form from `customer-image.md`; `details` lists the image |
+| `image_not_pinned` (422) on publish | the `simulation` `image` is a tag | use the digest form from `simulation-image.md`; `details` lists the image |
 | `transport_unsupported` (422) on publish | `transport` is not in `capabilities` `transports` | pick a listed transport, or correct `capabilities` from the image's declaration |
 | `clock_stall_below_action_timeout` (422) on publish | `clockStallS` (30 when unset) is not greater than `actionTimeoutS` | raise `clockStallS` above the action timeout |
 | `env_reserved` (422) on publish | an `env` sets a name rFabric sets itself | remove the names in `details` |
-| 422 `VALIDATION_ERROR` on create or update | the `spec` has an unknown key, lacks `missionInterface` or `simulator`, lacks `transport` beside `default/1`, or mixes an image with `local-process` | fix the field named in `details` |
+| 422 `VALIDATION_ERROR` on create or update | the `spec` has an unknown key, lacks `missionInterface` or `simulation`, lacks `transport` beside `default/1`, or mixes an image with `local-process` | fix the field named in `details` |
 | 409 on update | the profile is `published` or `deprecated` | make a new version (step 4) |
 | `asset_scope_invalid` (422) | `robotId` or `datasetId` on a kind other than `robot_description`, both together, or outside the workspace | scope only a robot description, to one of them |
 | `asset_dependency_unknown` (422) | a dependency is not a version of this workspace with content | upload the dependency first; ids in `details` |
@@ -256,6 +255,8 @@ Report the profile id and version, each sim asset version id with its qualificat
 | Clone a profile | `rfabric sim-adapter-profile clone <profile-id> --workspace <workspace>` |
 | Create or edit a profile | `rfabric sim-adapter-profile create --data @profile.json`, `rfabric sim-adapter-profile update <profile-id> --data @changes.json` |
 | Publish, new version, retire, history | `rfabric sim-adapter-profile publish <profile-id>`, `versions <profile-id>`, `deprecate <profile-id>`, `history <profile-id>` |
+| Let Docker pull the platform simulation image | `rfabric auth configure-docker` |
+| A simulation entry in a new repository | `rfabric init --starter simulation --adapter <gazebo\|mujoco\|isaac-sim>` |
 | Create an asset and a version | `rfabric sim-asset create --field kind=scene --field name=<name> --field slug=<slug>`, then `rfabric sim-asset create-version <asset-id> --format <format> [--root-path <path>] [--dependency <version-id>]... [--parameters @<file>] [--embodiment <file>]`. Supply the JSON or YAML embodiment when the version defines the robot's interface (step 5) |
 | Upload, validate, publish | `rfabric sim-asset upload <version-id> <file>`, `rfabric sim-asset validate <version-id> --wait`, `rfabric sim-asset publish <version-id>` |
 | Versions, usage, deprecate | `rfabric sim-asset versions <asset-id>`, `rfabric sim-asset usage <version-id>`, `rfabric sim-asset deprecate <version-id>` |
