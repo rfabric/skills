@@ -264,7 +264,7 @@ The rotated credential is a secret shown once: say before the call that it will 
 | --- | --- |
 | List | `rfabric compute-target ls`, `rfabric compute-pool ls`, `rfabric compute-task ls -f operationId=<id>` |
 | Grant | `rfabric provider-credential setup-token --cloud aws --purpose compute --region <region>`, then `rfabric provider-credential probe-grant` with the same flags plus `--external-id` and `--account-id` |
-| Discover and connect | `rfabric provider-credential compute-resources <credential-id> --region <region>`, `rfabric compute-target connect --name <name> --credential <credential-id> --region <region> --storage-connection <connection-id> --pool <key>` |
+| Discover and connect | `rfabric provider-credential compute-resources <credential-id> --region <region>`, `rfabric compute-target connect --credential <credential-id> --region <region> --storage-connection <connection-id> --pool <key> [--name <name>]` (without `--name` the target is `<cloud>-<region>-<first 8 characters of externalId>`) |
 | Verify | `rfabric compute-target verify <target-id>` |
 | Logs, outputs | `rfabric compute-attempt logs <attempt-id>`, `rfabric compute-attempt outputs download <attempt-id> --path <path> [--dest <file>]` |
 | Workers | `rfabric compute-worker ls`, `rfabric compute-worker update <worker-id> --field status=draining`, `rfabric compute-worker rotate-credential <worker-id>`, `rfabric compute-worker revoke <worker-id>` |

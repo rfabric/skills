@@ -82,7 +82,6 @@ Training, simulation and enrichment need the host Docker socket, so a queue is p
 {
   "scope": "organization",
   "organizationId": "org_...",
-  "name": "aws-<region>",
   "providerCredentialId": "pcred_...",
   "region": "<region>",
   "storageConnectionId": "sc_...",
@@ -93,9 +92,9 @@ Training, simulation and enrichment need the host Docker socket, so a queue is p
 }
 ```
 
-- Omit `taskTypes`, `name` and `maxCapacity` of a pool to take what discovery proposed.
+- Omit a pool's `taskTypes`, `name` and `maxCapacity` to take what discovery proposed.
 - With `scope` `workspace`, add `workspaceId`.
-- `name` is unique among the targets of its scope: when that scope already has a target `aws-<region>` (another grant in the same region), choose another name, e.g. `aws-<region>-<first 8 characters of externalId>`.
+- Omit the target's `name` to take the default `aws-<region>-<first 8 characters of externalId>`, the same 8 characters as this grant's role and stack, so each grant in a region gets its own target. A `name` you pass is used as given and must be unique among the targets of its scope.
 - The credential and the storage connection must be usable from the target's scope and not revoked.
 
 ## What the checks prove

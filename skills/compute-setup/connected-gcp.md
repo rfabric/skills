@@ -87,7 +87,6 @@ Register (`provider-credentials.create`, needs `compute:administer`):
 {
   "scope": "organization",
   "organizationId": "org_...",
-  "name": "gcp-<region>",
   "providerCredentialId": "pcred_...",
   "region": "<region>",
   "storageConnectionId": "sc_...",
@@ -95,7 +94,9 @@ Register (`provider-credentials.create`, needs `compute:administer`):
 }
 ```
 
-Omit a pool's `taskTypes`, `name` and `maxCapacity` to take what discovery proposed. With `scope` `workspace`, add `workspaceId`.
+- Omit a pool's `taskTypes`, `name` and `maxCapacity` to take what discovery proposed.
+- With `scope` `workspace`, add `workspaceId`.
+- Omit the target's `name` to take the default `gcp-<region>-<first 8 characters of externalId>`. A `name` you pass is used as given and must be unique among the targets of its scope.
 
 ## What the checks prove
 
