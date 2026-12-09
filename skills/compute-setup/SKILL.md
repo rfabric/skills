@@ -62,7 +62,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 | Option | Choose when | Consequence |
 | --- | --- | --- |
 | `managed` (recommended) | fastest start; no cloud account of their own needed | nothing to set up; usage counts against the workspace quota and is billed by rFabric |
-| `connected` | committed cloud spend or reserved GPUs; data must stay in their account | a cloud administrator creates a stack (AWS) or runs a script (Google Cloud) once per region; the user pays their cloud directly; rFabric holds no key and loses access when the grant is deleted. rFabric grants the handler image access when the target is verified |
+| `connected` | committed cloud spend or reserved GPUs; data must stay in their account | a cloud administrator creates a stack (AWS, one per grant; one account and region can hold several) or runs a script (Google Cloud) once per region; the user pays their cloud directly; rFabric holds no key and loses access when the grant is deleted. rFabric grants the handler image access when the target is verified |
 
 **Scope of a new target.** `organization` (default): every workspace can use it. `workspace`: that workspace alone.
 
@@ -96,7 +96,7 @@ Nothing is created. Check in the list of step 1 that an `active` pool with `scop
 
 Read `connected-aws.md` or `connected-gcp.md` in this skill's directory: each holds the "Your turn" block and the exact bodies. The order is the same:
 
-1. `provider-credentials.setup-token` with `query` `{"cloud", "purpose": "compute", "region"}`. It changes nothing. Call it once and show `externalId` to the user with the block: each call returns another one, rFabric keeps none until the credential is registered, and a later session needs it to finish. One region is one grant; another region is another setup token, stack or script, and credential.
+1. `provider-credentials.setup-token` with `query` `{"cloud", "purpose": "compute", "region"}`. It changes nothing. Call it once and show `externalId` to the user with the block: each call returns another one, rFabric keeps none until the credential is registered, and a later session needs it to finish. A grant covers one region; another region is another setup token, stack or script, and credential. On AWS one account and region can hold several grants (for example one per workspace or organization), each with its own setup token, stack, role and credential; Google Cloud keeps one grant per project and region.
 2. The grant. AWS: a "Your turn" block for the user, or the cloud administrator they forward it to (it holds no secret), who creates the stack in the cloud console. Google Cloud: with a shell where the user's `gcloud` is signed in, run the script yourself after the user approves (the cloud file says how); otherwise the same kind of block. Say first what it creates in their account and that they pay their cloud for the machines while jobs run.
 3. `provider-credentials.probe-grant` every 3 seconds, up to 90 seconds, until `assumed` is `true`. `discovery.listComputeResources` `false` means the grant cannot see its capacity: discovery will be denied.
 4. `provider-credentials.create` with `purpose` `compute`.

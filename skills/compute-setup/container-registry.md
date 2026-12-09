@@ -13,7 +13,7 @@ Who: someone who may create CloudFormation stacks and IAM roles in the AWS accou
 Why: rFabric reads your training, simulation and enrichment images before they run and signs the worker that runs them in to pull them, through a role in your account. No key leaves AWS and no image is copied.
 
 1. Sign in to the AWS account that holds the images, then open: <aws.quickCreateUrl>
-   The page "Quick create stack" opens in region us-east-1 with a stack name starting rFabric-Container-Registry-.
+   The page "Quick create stack" opens in region us-east-1 with the stack name rFabric-Container-Registry-<first 8 characters of externalId>.
 2. Leave the group "rFabric connection (prefilled - do not edit)" unchanged.
 3. "Repository name or pattern": keep * for every repository of the account, or narrow it to a name (controller) or a pattern (team-a/*).
 4. Tick the acknowledgement that AWS CloudFormation might create IAM resources with custom names.
@@ -22,7 +22,7 @@ Why: rFabric reads your training, simulation and enrichment images before they r
 Creates: one IAM role, <aws.roleName>. Nothing else, and nothing in your repositories changes.
 Lets rFabric: sign in to the registry and read images in the repositories you named. It cannot push or delete.
 Only rFabric's AWS account <aws.rfabricAccountId> can use the role, and only with the External ID <externalId>.
-Undo: delete that stack (CloudFormation, region us-east-1). Access ends at once.
+Undo: delete the stack rFabric-Container-Registry-<first 8 characters of externalId> (CloudFormation, region us-east-1). Access ends at once.
 
 Bring back: the 12-digit AWS account ID the stack was created in.
 Then I: check that rFabric can use the role and pull, and register it.

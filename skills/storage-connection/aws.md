@@ -2,7 +2,7 @@
 
 Read this for steps 2 and 3 of `storage-connection` when the bucket is in Amazon S3. Four ways in; the decision is in `SKILL.md`. Values in `<angle brackets>` come from `provider-credentials.setup-token` (`cloud` `aws`, `purpose` `storage`) unless a line says otherwise.
 
-One AWS account needs one read grant (A, B or C). Before starting, make sure no `active` storage credential already has a `principal` in this account: if one does, reuse it. A new data storage bucket (D) always gets its own grant.
+Every grant gets its own role and stack, named after its setup token (the first 8 characters of `externalId`). Before starting, make sure no `active` storage credential this organization or workspace can already use has a `principal` in this account (step 1 of `SKILL.md`): if one does, reuse it. Otherwise create a new grant, also when another workspace or organization already connected the same account: the new role and stack stand beside the existing ones under their own names. A new data storage bucket (D) always gets its own grant.
 
 | Path | Who does it on the AWS side | What it creates there | Undo |
 | --- | --- | --- | --- |
@@ -22,7 +22,7 @@ Who: someone who may create CloudFormation stacks and IAM roles in the AWS accou
 Why: rFabric reads your buckets through a role in your account, so no access key leaves AWS.
 
 1. Sign in to the AWS account that owns the bucket, then open: <aws.quickCreateUrl>
-2. The page "Quick create stack" opens in region us-east-1 with the stack name rFabric-S3-Access
+2. The page "Quick create stack" opens in region us-east-1 with the stack name rFabric-S3-Access-<first 8 characters of externalId>
    and three prefilled parameters: External ID, IAM role name, rFabric AWS account ID. Change none of them.
 3. Tick the acknowledgement that AWS CloudFormation might create IAM resources with custom names.
 4. Choose "Create stack" and wait until the stack status is CREATE_COMPLETE.
@@ -31,7 +31,7 @@ Creates: one IAM role, <aws.roleName>. Nothing else, and nothing in your buckets
 Lets rFabric: list the buckets of the account, read the account alias, and list and read objects in every bucket.
               It cannot write or delete. (A role limited to chosen buckets: ask me for the hand-built role instead.)
 Only rFabric's AWS account <aws.rfabricAccountId> can use the role, and only with the External ID <externalId>.
-Undo: delete the stack rFabric-S3-Access (CloudFormation, region us-east-1). Access ends at once.
+Undo: delete the stack rFabric-S3-Access-<first 8 characters of externalId> (CloudFormation, region us-east-1). Access ends at once.
 
 Bring back: the 12-digit AWS account ID the stack was created in (console account menu, top right).
 Then I: check that rFabric can use the role, and register it.
@@ -60,7 +60,9 @@ Register (`provider-credentials.create`), `principal` being the `principal` the 
 }
 ```
 
-When the probe answers `invalid_external_id`, or you no longer hold the setup token (a later session): the stack rFabric-S3-Access already exists with its own External ID. Ask the user for the value of "External ID" on the stack's Parameters tab, then probe and register with that value as `externalId`. Nothing has to be recreated. When an `active` credential already uses that role, reuse the credential instead.
+When you no longer hold the setup token (a later session): the account may hold several rFabric-S3-Access-... stacks, one per grant. Ask the user which one they created for this grant and for the value of "External ID" on its Parameters tab, then probe and register with that value as `externalId`. Nothing has to be recreated. When an `active` credential already uses that role, reuse the credential instead. When none of the stacks belongs to this grant, start again with a new setup token and a new stack.
+
+When the probe answers `invalid_external_id`: the role exists but trusts another grant's External ID, so the `externalId` you sent is not the one of that stack. Ask the user for "External ID" on the Parameters tab of this grant's stack, as above, and probe again with it.
 
 ## B. IAM role built by hand
 
