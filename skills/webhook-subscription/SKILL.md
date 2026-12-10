@@ -1,7 +1,7 @@
 ---
 name: webhook-subscription
 description: >-
-  rFabric events delivered to your own HTTPS endpoint - a signed webhook subscription, tested, watched, and recovered after an outage by replaying what was missed. Use when asked to send rFabric events (training runs, evaluations, models, deployments, datasets, alerts) to a URL, set up or verify a webhook, check why deliveries fail, see dead-lettered deliveries, replay deliveries, pause or re-enable a webhook, or rotate its signing secret. Not for alerts in a Slack channel - that is `alerting`.
+  rFabric events delivered to your own HTTPS endpoint - a signed webhook subscription, tested, watched, and recovered after an outage by replaying what was missed. Use when asked to send rFabric events (training runs, evaluations, models, deployments, datasets, alerts, robot services statements for an ERP) to a URL, set up or verify a webhook, check why deliveries fail, see dead-lettered deliveries, replay deliveries, pause or re-enable a webhook, or rotate its signing secret. Not for alerts in a Slack channel - that is `alerting`.
 ---
 
 # Deliver rFabric events to your endpoint
@@ -57,6 +57,8 @@ A user with a subscription who asks why deliveries fail starts at step 5.
 
 Evaluation and model events (families `evaluation.*` and `model.*`, and the deployment acceptance events of the `deployment.*` family) reach the subscriptions of their Workspace: their `data` carries `workspaceId` and `organizationId`, and names each entity by its own id key (`evaluationJobId`, `evaluationReportId`, `evaluationRunId`, `modelId`, `deploymentId`). With `payloadProfile` `thin`, `data` holds `entityType`, `entityId` and the type's thin fields, for example `evaluationReportId` for a generated report.
 
+Robot services statements (family `statement.*`, `robot-services-billing`) reach the subscriptions of their Workspace: `statement.drafted` when a contract's billing period is rated into a draft statement, `statement.finalized` when it is numbered and locked. `data` carries `statementId`, `contractId`, `endCustomerId`, `statementNumber` (null until finalized), `periodStart`, `periodEnd`, `status`, `currency`, `totalCents`, `externalReference` and `finalizedAt`, no lines: an ERP receiver reads the lines with `robot-services-billing.statements-export.json`. With `payloadProfile` `thin`, `data` holds the entity's type and id and `statementId`.
+
 ### 2. Create the subscription
 
 Body of `webhook-subscriptions.create`: `organizationId`, `workspaceId`, `url`, `eventSelectors`, and optionally `payloadProfile`, `entityFilter`, `redactionRules`, `concurrencyLimit` (deliveries in flight at once, 1 to 100; to stop deliveries, `webhook-subscriptions.disable`) and `deliveryRegion`. The answer holds the subscription in `data` and its signing `secret` once.
@@ -91,7 +93,7 @@ Every delivery is a POST with the headers `X-Rfabric-Event-Id`, `X-Rfabric-Event
 ### 5. Watch deliveries
 
 - `webhook-subscriptions.health`: over the last hour `successRate`, `latencyP50Ms`, `latencyP95Ms`, `retryDepth` (most attempts of one delivery), `deadLetterCount`, `lastSuccessAt`, `lastFailureAt`, and `autoDisabled`.
-- `webhook-deliveries.list` with query `subscriptionId`, optionally `status`, `eventType`, `replay`: each delivery's `status` (table below), `attemptCount`, `lastAttemptAt`, `nextRetryAt`.
+- `webhook-deliveries.list` with query `subscriptionId`, optionally `status`, `eventType`, `replay`, and `subjectEntityId` (the deliveries of one entity's events, such as one statement's `sttm_...` id): each delivery's `status` (table below), `attemptCount`, `lastAttemptAt`, `nextRetryAt`.
 - `webhook-deliveries.get`: one delivery with every attempt (`attemptNumber`, `statusCode`, null when the endpoint gave no answer, `durationMs`, `responseBody` cut at 4,096 characters, `attemptedAt`). Show the user what their endpoint answered.
 
 | `status` | Meaning |

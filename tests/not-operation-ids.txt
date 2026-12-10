@@ -4,3 +4,7 @@
 # operationId. Prefer rewording over adding a name.
 definition.author
 voice.enabled
+statement.drafted
+statement.finalized
+mission.completions
+intervention.sessions

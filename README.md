@@ -55,7 +55,8 @@ Ask your agent in your own words; it picks the skill. The stages follow the loop
 | Automate | [`webhook-subscription`](skills/webhook-subscription/SKILL.md) | rFabric events signed and delivered to your own endpoint; tested, watched, replayed after an outage |
 | Govern | [`audit-review`](skills/audit-review/SKILL.md) | Who did what, with evidence; the organization's security state |
 | Govern | [`data-governance`](skills/data-governance/SKILL.md) | Residency, retention, legal holds, erasure |
-| Govern | [`billing-usage`](skills/billing-usage/SKILL.md) | Spend, usage, forecast, quotas, invoices, credits, plan |
+| Govern | [`billing-usage`](skills/billing-usage/SKILL.md) | Spend, usage, forecast, quotas, budgets, invoices and paying them, credits, disputes, exports, plan |
+| Govern | [`robot-services-billing`](skills/robot-services-billing/SKILL.md) | Bill your end customers for robot work: contracts, rates and letterheads, unbilled work, statements checked against mission evidence, finalized, emailed as PDF, exported |
 
 ## Install
 
@@ -157,13 +158,23 @@ With neither source set the catalog test fails; it never skips.
 
 The rfabric.yaml examples are checked against the JSON Schema the deployment of `RFABRIC_MCP_URL` serves (`/api/definition-directories/schema.json`, public), or the file `RFABRIC_FILE_SCHEMA` names; with neither set those two tests are skipped and say why.
 
-The `rfabric` commands the skills name (in code spans and code blocks) are checked against the CLI binary `RFABRIC_CLI` names, through each command's `--help`, which reads no configuration and calls no API: every command and subcommand must exist. Without `RFABRIC_CLI` that test is skipped and says why.
+The `rfabric` commands the skills name (in code spans and code blocks) are checked against the CLI binary `RFABRIC_CLI` names, through each command's `--help`, which reads no configuration and calls no API: every command and subcommand must exist, and every long flag a skill passes it (`--out`) must be one of its flags or a global flag. Without `RFABRIC_CLI` that test is skipped and says why.
 
 Every error code a skill names with its HTTP status (`` `build_tag_superseded` (409) ``) is checked against the error-code catalog the deployment of `RFABRIC_MCP_URL` serves (`/api/contract/error-codes`, with `RFABRIC_MCP_TOKEN`), or the file `RFABRIC_ERROR_CODES` names (the contract export `docs/conformance/error-codes.json` of a platform checkout): the code must be there with that status. `tests/uncatalogued-error-codes.txt` lists codes the API answers without cataloguing them. With neither source set those tests are skipped and say why.
 
 A pointer from one skill to a part of another, `` (`compute-setup`, Container registry access) `` or `` (`training-run`, step 4) ``, must name a heading, a bold label or a line label of that skill, or a numbered step of its `SKILL.md`. This test needs no deployment.
 
 Every enum value a skill gives a field, inline (`` `executionTargetType` `robot` or `fleet` ``) or in a table row (`` | `gradingMode` | `scripted`, `human` | ``), must be a value of that field in the API's OpenAPI document: the file `RFABRIC_OPENAPI` names, else the document the deployment of `RFABRIC_MCP_URL` serves at `/docs/swagger.json` (local and dev deployments). Only fields that are a string enum wherever the document declares them are checked. With neither source set the test is skipped and says why.
+
+No skill names an operation only the platform operator may run: one whose description in the same OpenAPI document reserves it to the platform operator ("Requires the platform operator", "Platform operator only", "Requires the superadmin role"), or whose `403` answer is "The actor is not a superadmin" or "... is not the platform operator". With no document the test is skipped and says why.
+
+Every error reason a skill names (`` `reason` `invoice_not_collectable` ``) must be named by the same OpenAPI document, in a response description or as an enum value. `tests/undocumented-reasons.txt` lists reasons the API answers without documenting them; the tests fail while a listed reason is documented. With no document the tests are skipped and say why.
+
+Every event type a skill gives a webhook field (`` `eventType` `trainingRun.statusChanged` ``, or `eventTypes` / `eventSelectors` in a JSON example) and every event family it names as a family (`` family `statement.*` ``) is checked against the event catalog the deployment of `RFABRIC_MCP_URL` serves (`/api/event-catalog`, with `RFABRIC_MCP_TOKEN`). Without them the test is skipped and says why.
+
+Every money field a skill names (a field ending in `Cents`, alone or as the last step of a path such as `pricing.amountCents`) must be a property of the same OpenAPI document. With no document the test is skipped and says why.
+
+Every workflow skill's `SKILL.md` has the sections of [Layout](#layout) in their order: At a glance, Before you start, Steps, Problems, Done when and Next; Decisions, when present, between Before you start and Steps; The rfabric CLI, when present, last. Other sections may sit between them. This test needs no deployment.
 
 Where the skills name an operation, by operationId or by resource (every operationId that starts with it):
 

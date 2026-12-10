@@ -265,7 +265,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 | `subject_not_runnable` | the candidate (or baseline) has no container image to run | use an artifact with an `inference_server` image (`artifact-build`) |
 | `asset_qualification_insufficient` | a gating launch stages a sim asset version below `interaction_eval`; ids in `details` | qualify them (`sim-asset-build`), or use an advisory protocol |
 | `no_capable_pool`, `pool_not_qualified`, `target_not_verified` | no pool fits the profile's resources; the pool has no approved qualification for gating; the pool's target is not verified | `compute-setup` |
-| `budget_exceeded` | the estimate exceeds `maxWorkerHours`; `details` has both numbers | raise the budget, or narrow `targetMatrix` |
+| `budget_exceeded` | the estimate exceeds `maxWorkerHours`, `details` has both numbers; with `billingBudgetId` in `details`, a billing budget stopped new compute for the period | raise the budget, or narrow `targetMatrix`; for a billing budget (`billing-usage`, step 5) |
 | `quota_exceeded` | the workspace's monthly compute quota would be exceeded | wait for the next month, or ask an admin to raise the quota |
 | `container_registry_not_connected`, `image_access_denied`, `image_not_found`, `image_platform_mismatch` | rFabric cannot read an image on the pool it would run on; the message names the role, image and pool | connect the registry or grant read access (`compute-setup`); push the image and use its digest; rebuild for the pool's platform |
 | 502 `UPSTREAM_ERROR` on preflight or launch | the image's registry could not be reached | retry later; nothing was created |

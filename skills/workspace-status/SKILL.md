@@ -85,6 +85,7 @@ Each item has `kind`, `entityId`, `entityName` when there is one, `ageSeconds` a
 | --- | --- | --- | --- |
 | `operation` | the person who started an import or an enrichment run, when it settles | `title` says imported, imported with failures, finished or failed; `body` has the counts; `metadata.operationId` is the Operation | step 3, with that id |
 | `maintenance` | the person a maintenance record was assigned to | `title`, `metadata.maintenanceRecordId`, `metadata.robotId` | `robot-maintenance` |
+| `budget` | an Organization owner or admin who reaches the budget's Workspace, when a budget threshold with `notify` true is reached (once per threshold per period) | `title` "Budget <name> reached <percent>% of <amount>"; `body` "Spend this period reached <percent>% of the <amount> limit.", or for an `enforce` stop "New compute is stopped until the period ends or the limit is raised."; `metadata.billingBudgetId`, `metadata.thresholdPercent`; `severity` `error` for a stop, `warning` otherwise | `billing-usage` |
 
 - `severity` is `info`, `warning`, `error` or `critical`. Lead with `critical` and `error`.
 - For any other kind, report `title` and `body` as written; when `alertId` is set, continue with `alerting`.

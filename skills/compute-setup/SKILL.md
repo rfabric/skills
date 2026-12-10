@@ -225,7 +225,7 @@ The rotated credential is a secret shown once: say before the call that it will 
 | 422 `no_capable_pool` (`details`: `taskType`, `resourceClass`) | no pool the workspace can use lists that task type at that size | step 1; add the task type to a pool, connect capacity, or pick a smaller resource class |
 | 422 `target_not_verified` (`details`: `computeTargetId`, `status`) | the target that should run the task is not `verified` | `compute-targets.verify`, read the failing checks |
 | 422 `quota_exceeded` (`details`: `gpuSeconds` or `cpuSeconds`, the monthly limits) | the request's estimate would pass the monthly quota and `hardStop` is on | step 6: the user raises the quota, waits for the next month, or runs less |
-| 422 `budget_exceeded` | the request's own budget is below its estimate | raise the budget on the request (the workflow's skill) |
+| 422 `budget_exceeded` | the request's own budget is below its estimate; or, with `billingBudgetId` in `details`, an `enforce` billing budget reached its amount for the period and new compute is stopped | raise the budget on the request (the workflow's skill); for a billing budget (`billing-usage`, step 5) |
 | 422 `platform_task_type_not_allowed` | a pool was given a platform task type | list only the task types of step 1 |
 | 400 `compute_resource_not_found` | the pool `key` was not discovered in that region, or discovery is denied (`details.missingPermission`) | call `provider-credentials.compute-resources` again and use its keys; fix the grant |
 | 400 `credential_purpose_mismatch` | the credential is not a `compute` credential of that cloud | register one (step 4) |
