@@ -1,13 +1,9 @@
 // The enum values the skills give a field against the API's OpenAPI document: a value the API renamed or never
 // had sends the user's agent into a refused request or a filter that matches nothing. Node built-ins only.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { test } from 'node:test'
-import { listSkills, root } from './skills.mjs'
-
-// The OpenAPI document the api serves in local and dev deployments.
-const DOCUMENT_PATH = '/docs/swagger.json'
+import { listSkills, openApiDocument, root } from './skills.mjs'
 
 // A value as the skills write one: lowercase, `_` or `-`; never a JSON literal.
 const VALUE = /^(?!(?:null|true|false)$)[a-z][a-z0-9_-]*$/
@@ -85,21 +81,6 @@ export function namedValues(text, enums) {
     for (const [, value] of cells[2].matchAll(/`([^`]+)`/g)) if (VALUE.test(value)) named.push({ field, value })
   }
   return named
-}
-
-/**
- * The OpenAPI document: the file RFABRIC_OPENAPI names (the api's `getSpec()` written out), else what the deployment
- * of RFABRIC_MCP_URL serves at /docs/swagger.json (local and dev only). Null when neither is set.
- */
-async function openApiDocument() {
-  const file = process.env.RFABRIC_OPENAPI
-  if (file) return JSON.parse(readFileSync(file, 'utf8'))
-  const mcpUrl = process.env.RFABRIC_MCP_URL
-  if (!mcpUrl) return null
-  const url = new URL(DOCUMENT_PATH, mcpUrl)
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`${url} answered ${response.status}: set RFABRIC_OPENAPI for a deployment that serves no document`)
-  return response.json()
 }
 
 const document = await openApiDocument()

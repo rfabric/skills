@@ -214,6 +214,6 @@ Each skill is one workflow. The stages below follow the loop rFabric serves: set
 | Deploy | `deployment-rollout`, `remote-inference` |
 | Operate | `fleet-monitoring`, `alerting`, `robot-maintenance`, `intervention-session`, `robot-conversation` |
 | Automate | `policy-automation`, `improvement-program`, `webhook-subscription` |
-| Govern | `audit-review`, `data-governance`, `billing-usage` |
+| Govern | `audit-review`, `data-governance`, `billing-usage`, `robot-services-billing` |
 
 When no skill fits, the platform still does: find the operations with `search_operations`, describe them, and keep to the eight moments above. Say that you are working without a prepared workflow, so the user reviews the plan more closely.

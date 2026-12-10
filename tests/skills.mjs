@@ -6,6 +6,24 @@ import { join, relative } from 'node:path'
 export const root = new URL('..', import.meta.url).pathname
 export const skillsDir = join(root, 'skills')
 
+// The OpenAPI document the api serves in local and dev deployments.
+const OPENAPI_DOCUMENT_PATH = '/docs/swagger.json'
+
+/**
+ * The OpenAPI document: the file RFABRIC_OPENAPI names (the api's `getSpec()` written out), else what the deployment
+ * of RFABRIC_MCP_URL serves at /docs/swagger.json (local and dev only). Null when neither is set.
+ */
+export async function openApiDocument() {
+  const file = process.env.RFABRIC_OPENAPI
+  if (file) return JSON.parse(readFileSync(file, 'utf8'))
+  const mcpUrl = process.env.RFABRIC_MCP_URL
+  if (!mcpUrl) return null
+  const url = new URL(OPENAPI_DOCUMENT_PATH, mcpUrl)
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`${url} answered ${response.status}: set RFABRIC_OPENAPI for a deployment that serves no document`)
+  return response.json()
+}
+
 /** The operationId shape: lowercase kebab-case words joined by dots, e.g. `sim-asset-builds.create`. */
 export const OPERATION_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/
 
