@@ -19,7 +19,7 @@ include:
   - remote: https://raw.githubusercontent.com/rfabric/cli/v0.1/templates/rfabric.yml
 ```
 
-The three jobs run in merge request pipelines and in push pipelines of the default branch and of tags, on the stage `test` (a project whose `stages:` omits `test` adds it), and take nothing from the project's `default:` or top-level `variables:`. They need GitLab 16.10 or newer, and for `rfabric-build` a runner that allows privileged Docker-in-Docker services (GitLab.com's hosted runners do). Turn on auto-cancel redundant pipelines so a newer merge request pipeline cancels the older one.
+The three jobs run in merge request pipelines and in push pipelines of the default branch and of tags, on the stage `test` (a project whose `stages:` omits `test` adds it), and take nothing from the project's `default:` or top-level `variables:`. They need GitLab 16.10 or newer, and for `rfabric-build` a runner that allows privileged Docker-in-Docker services (GitLab.com's hosted runners do). Turn on auto-cancel redundant pipelines so a newer merge request pipeline cancels the older one. The jobs act on production; a project connected in another rFabric environment needs the CI/CD variable `RFABRIC_PROFILE` set to that environment's profile (`dev`, `staging`) under Settings > CI/CD > Variables.
 
 ## Decide how builds are proven
 

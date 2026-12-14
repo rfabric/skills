@@ -25,6 +25,8 @@ definitions:
           audiences: [rfabric]
         script:
           - pipe: docker://ghcr.io/rfabric/cli:0.1
+            variables:
+              RFABRIC_PROFILE: $RFABRIC_PROFILE
 pipelines:
   pull-requests: {'**': [{step: *rfabric}]}
   branches: {main: [{step: *rfabric}]}
@@ -34,7 +36,7 @@ pipelines:
       - step: {<<: *rfabric, name: rFabric deployment, deployment: rfabric-deployment}
 ```
 
-A default branch other than `main` goes under `branches:`. The pipe runs `rfabric ci`: it plans, builds what needs building, uploads changed assets and submits, in one step, then ends. A tag runs one step per deployment environment; only the step of the environment the tag needs starts anything.
+A default branch other than `main` goes under `branches:`. The pipe runs `rfabric ci`: it plans, builds what needs building, uploads changed assets and submits, in one step, then ends. A tag runs one step per deployment environment; only the step of the environment the tag needs starts anything. The step passes the repository variable `RFABRIC_PROFILE` to the pipe: unset, it acts on production; a repository connected in another rFabric environment sets it to that environment's profile (`dev`, `staging`) under Repository settings > Pipelines > Repository variables.
 
 ## The rFabric builder
 
