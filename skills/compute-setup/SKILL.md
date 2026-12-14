@@ -71,7 +71,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 ### 1. Read what the workspace can run on today
 
 1. `compute-targets.list` and `compute-pools.list`. Rows with `scope` `platform` are rFabric's managed capacity offered to every organization; `organization` and `workspace` rows are the user's own.
-2. Show one table: pool name, target, `placement`, `status`, `taskTypes`, from `capabilities` vCPUs, memory, `gpuClass` x `gpuCount`, `maxNodes`, and the price per machine hour of each of `pricing` `rates[]` (`instanceType`, `onDemandHourMicros`, `spotHourMicros`, micro-USD: divide by 1,000,000). rFabric's GPU pools are `gpu-l4` (`gpuClass` `l4`), `gpu-rtx-pro-6000` (`rtx-pro-6000`) and `gpu-h100` (`h100`), one GPU per machine.
+2. Show one table: pool name, target, `placement`, `status`, `taskTypes`, from `capabilities` vCPUs, memory, `gpuClass` x `gpuCount`, `maxNodes`, and the price per machine hour of each of `pricing` `rates[]` (`instanceType`, `onDemandHourMicros`, `spotHourMicros`, micro-USD: divide by 1,000,000). rFabric's managed training GPU pools are `gpu-l4` (`gpuClass` `l4`), `gpu-l4-small` (`l4`), `gpu-rtx-pro-6000` (`rtx-pro-6000`) and `gpu-h100` (`h100`), one GPU per machine.
 3. `workspaces.compute-quota-usage`: month-to-date `gpuSeconds` and `cpuSeconds` against `gpuHoursPerMonth` and `cpuHoursPerMonth`, and `hardStop`. Give hours, not seconds.
 
 The user's own pools run these task types, written as the API spells them: `"training.run"`, `"sim.attempt"`, `"simAssetBuild.step"`, `"enrichment.batch"`. Imports, conversions, exports and other platform work always run on rFabric's own pools and need no setup.
