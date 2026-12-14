@@ -61,7 +61,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| `managed` (recommended) | fastest start; no cloud account of their own needed | nothing to set up; usage counts against the workspace quota and is billed by rFabric |
+| `managed` (recommended) | fastest start; no cloud account of their own needed | nothing to set up; usage counts against the workspace quota and is billed by rFabric: the machines' cost with the plan's markup (`billing-usage`); the Free plan runs no GPU work there |
 | `connected` | committed cloud spend or reserved GPUs; data must stay in their account | a cloud administrator creates a stack (AWS, one per grant; one account and region can hold several) or runs a script (Google Cloud) once per region; the user pays their cloud directly; rFabric holds no key and loses access when the grant is deleted. rFabric grants the handler image access when the target is verified |
 
 **Scope of a new target.** `organization` (default): every workspace can use it. `workspace`: that workspace alone.
@@ -71,7 +71,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 ### 1. Read what the workspace can run on today
 
 1. `compute-targets.list` and `compute-pools.list`. Rows with `scope` `platform` are rFabric's managed capacity offered to every organization; `organization` and `workspace` rows are the user's own.
-2. Show one table: pool name, target, `placement`, `status`, `taskTypes`, and from `capabilities` vCPUs, memory, `gpuClass` x `gpuCount`, `maxNodes`.
+2. Show one table: pool name, target, `placement`, `status`, `taskTypes`, from `capabilities` vCPUs, memory, `gpuClass` x `gpuCount`, `maxNodes`, and the price per machine hour of each of `pricing` `rates[]` (`instanceType`, `onDemandHourMicros`, `spotHourMicros`, micro-USD: divide by 1,000,000). rFabric's GPU pools are `gpu-l4` (`gpuClass` `l4`), `gpu-rtx-pro-6000` (`rtx-pro-6000`) and `gpu-h100` (`h100`), one GPU per machine.
 3. `workspaces.compute-quota-usage`: month-to-date `gpuSeconds` and `cpuSeconds` against `gpuHoursPerMonth` and `cpuHoursPerMonth`, and `hardStop`. Give hours, not seconds.
 
 The user's own pools run these task types, written as the API spells them: `"training.run"`, `"sim.attempt"`, `"simAssetBuild.step"`, `"enrichment.batch"`. Imports, conversions, exports and other platform work always run on rFabric's own pools and need no setup.
@@ -225,6 +225,7 @@ The rotated credential is a secret shown once: say before the call that it will 
 | 422 `no_capable_pool` (`details`: `taskType`, `resourceClass`) | no pool the workspace can use lists that task type at that size | step 1; add the task type to a pool, connect capacity, or pick a smaller resource class |
 | 422 `target_not_verified` (`details`: `computeTargetId`, `status`) | the target that should run the task is not `verified` | `compute-targets.verify`, read the failing checks |
 | 422 `quota_exceeded` (`details`: `gpuSeconds` or `cpuSeconds`, the monthly limits) | the request's estimate would pass the monthly quota and `hardStop` is on | step 6: the user raises the quota, waits for the next month, or runs less |
+| 429 `quota_exceeded` (`details`: `metricCode` `compute.gpu_seconds`, `limit` `"0"`) | the organization's plan (Free) includes no GPU work on rFabric's managed pools | change the plan (`billing-usage`, step 10), or run the GPU work on the user's own connected or self-hosted pool |
 | 422 `budget_exceeded` | the request's own budget is below its estimate; or, with `billingBudgetId` in `details`, an `enforce` billing budget reached its amount for the period and new compute is stopped | raise the budget on the request (the workflow's skill); for a billing budget (`billing-usage`, step 5) |
 | 422 `platform_task_type_not_allowed` | a pool was given a platform task type | list only the task types of step 1 |
 | 400 `compute_resource_not_found` | the pool `key` was not discovered in that region, or discovery is denied (`details.missingPermission`) | call `provider-credentials.compute-resources` again and use its keys; fix the grant |

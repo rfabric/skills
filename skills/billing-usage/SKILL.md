@@ -1,7 +1,7 @@
 ---
 name: billing-usage
 description: >-
-  A clear picture of what rFabric costs, why, where it is heading, and the controls to keep it in bounds. Use when asked about the bill, spend or usage by workspace, project, fleet or robot, what GPU time or storage costs, a forecast, quota or "quota exceeded", a budget or "budget exceeded", credits, an invoice, a failed payment, a dispute, what a job will cost, exporting usage records, or changing or cancelling the plan. Not for billing your own end customers for robot work: that is `robot-services-billing`.
+  A clear picture of what rFabric costs, why, where it is heading, and the controls to keep it in bounds. Use when asked about the bill, spend or usage by workspace, project, fleet or robot, what compute, GPUs or storage cost, a forecast, quota or "quota exceeded", a budget or "budget exceeded", credits, an invoice, a failed payment, a dispute, what a job will cost, exporting usage records, or changing or cancelling the plan. Not for billing your own end customers for robot work: that is `robot-services-billing`.
 ---
 
 # Billing and usage
@@ -60,6 +60,7 @@ Each row is one job. Step 1 always; then the jobs the request names.
 
 - Money is a string of cents in a field ending in `Cents`, in the response's `currency` (the billing account's). Every billing currency has two decimal places, so `"308880"` with `USD` is 3,088.80 USD and with `EUR` 3,088.80 EUR. Never add amounts in different currencies.
 - Quantities are decimal strings in the metric's unit. Never add quantities of different metrics: only costs add up.
+- Compute is billed through `compute.cost`: its quantity is the cost of the work run on rFabric's own capacity (managed pools), in USD (each attempt: its machine's hourly price x wall time x the share of the machine the task reserved), and the plan prices each USD of it; the price per USD is the markup (120 cents per USD, cost plus 20%, on rFabric's Team and Enterprise plans). Work on the user's own connected or self-hosted machines adds nothing to it. `compute.gpu_seconds` and `compute.cpu_seconds` measure the time on every machine, for quotas and usage views; a plan does not have to price them.
 - Included units, tiers and packages apply once to the whole billing account, not per Workspace: a Workspace's share of a line is its `quantity` in `workspaceUsage`, never a price of its own.
 - A period is `periodStart` (inclusive) to `periodEnd` (exclusive), ISO 8601 in UTC.
 - Give every figure with its period and one of these labels, in the same line:
@@ -107,7 +108,7 @@ When cancelling the Subscription (step 10):
 1. `introspect.whoami` for the Organization (`org`); `billing-accounts.list` for its billing account: `name`, `email`, `currency`, `taxId`, `billingAddress`, `paymentTerms` (`card` or `net_terms`), `dunningState`.
 2. `billing.overview-by-organization` (`pathParameters` `organizationId`): `plan` (version, `billingPeriod`), `subscription`, `soFarCents` and `forecastCents`, one `usage` line per plan component (`name`, `billableMetricCode`, `unit`, `quantity`, `price` with `includedUnits`, `amountCents`, `workspaceUsage`), `unpricedMetrics` (usage the plan records but does not bill), `creditSummary`, the latest 12 `invoices`, `paymentStatus`, `workspaceCount`.
 
-Tell the user in three lines: plan and Subscription `status`, the amount so far against the forecast, and payment state. For each usage line say the `quantity` against `includedUnits`.
+Tell the user in three lines: plan and Subscription `status`, the amount so far against the forecast, and payment state. For each usage line say the `quantity` against `includedUnits`. A plan may price one metric in several components, each with a `usageFilter`: it prices only the usage events whose `properties` hold every key with exactly that value (for example `{"gpuClass": "h100"}`); null prices every event of the metric. Each such component is its own usage line; `plan-components.get` (`pathParameters` `id`, the line's `planComponentId`) shows its `usageFilter`. Name the filter with the line, so "Compute (h100)" is not read as all compute.
 
 | Field | Value | Say |
 | --- | --- | --- |
@@ -123,21 +124,21 @@ Several Organizations on one billing account: `governance.billing-accounts-enter
 
 | Question | Operation | Notes |
 | --- | --- | --- |
-| What does one metric cost me (GPU time, storage) | `billing.metric-usage-by-organization` (`billableMetricCode`) | this period: `quantity`, `price`, `pricing` (`billableQuantity` after included units, `appliedTiers`, `amountCents`), `workspaces`, and `byTaskType` (`taskType`, `quantity`, `operationCount`): which kind of work used it |
+| What does one metric cost me (compute, storage) | `billing.metric-usage-by-organization` (`billableMetricCode`) | this period: `quantity`, `price`, `pricing` (`billableQuantity` after included units, `appliedTiers`, `amountCents`), `workspaces`, and `byTaskType` (`taskType`, `quantity`, `operationCount`): which kind of work used it |
 | What do we spend on | `billing.cost-query` with `sliceBy` `metric` | one slice per billable metric: `quantity`, `costCents`, `eventCount` |
 | Which Workspace, project, fleet or robot spends it | `billing.cost-query` with `sliceBy` `workspace`, `project`, `fleet`, `robot` | usage that names none goes under `unattributed`: report it, it is often the largest surprise |
 | Internal chargeback per Workspace | `billing.showback` | one row per Workspace and `totalCostCents`; ignore a row's `quantity`, it mixes units |
 | Cost per robot of one fleet | `billing.robot-economics` (`fleetId`) | one slice per robot |
-| Which jobs caused it | `usage-events.list` with `workspaceId`, `billableMetricCode` | each event's `properties` name the source: `operationId`, `taskType`, `computeTaskId` |
+| Which jobs caused it | `usage-events.list` with `workspaceId`, `billableMetricCode` | each event's `properties` name the source: `operationId`, `taskType`, `computeTaskId`; compute events also `computePoolId`, `placement`, `spot`, `gpuClass` and `instanceType` (the instance type it ran on) |
 
-- `pricing` is null when the plan does not price the metric, or without `billing:administer`.
+- `pricing` is null when the plan does not price the metric, or without `billing:administer`. `planComponentId`, `price` and `pricing` are all null, with a `quantity`, when several components of the plan price the metric (each its own `usageFilter`): the quantities are the metric's whole usage. Take each component's amount from its usage line in the overview (step 1).
 - With `workspaceId`, `billing.cost-query` needs only `readUsage` in that Workspace (one the user is granted; a Workspace of another Organization answers 403, one not in the Organization 404); without it, `administer`. Without a current Subscription its `currency` is null and every amount 0.
-- A slice carries up to 100 `drilldownEventIds`. Open a few with `usage-events.get` to name the jobs behind a cost: "62% of GPU cost came from 3 training runs" is the answer the user wants, not a table of ids.
+- A slice carries up to 100 `drilldownEventIds`. Open a few with `usage-events.get` to name the jobs behind a cost: "62% of compute cost came from 3 training runs on H100" is the answer the user wants, not a table of ids.
 - Compare with the previous period (same call, earlier `periodStart` and `periodEnd`) whenever the question is "why is it higher".
 
 ### 3. Read compute and storage usage
 
-**Compute**: `workspaces.compute-quota-usage` (`pathParameters` `id`, the Workspace) returns the month to date: `gpuSeconds`, `cpuSeconds`, against `gpuHoursPerMonth`, `cpuHoursPerMonth`. Divide seconds by 3600 before comparing. `hardStop` true: once the month's usage plus the estimate of new work passes the quota, new compute work is refused (`422` `quota_exceeded`); false: it is admitted with a warning. The quota is a Workspace setting; `compute-setup` covers changing it. Its cost: `billing.metric-usage-by-organization` with `compute.gpu_seconds` or `compute.cpu_seconds`.
+**Compute**: `workspaces.compute-quota-usage` (`pathParameters` `id`, the Workspace) returns the month to date: `gpuSeconds`, `cpuSeconds`, against `gpuHoursPerMonth`, `cpuHoursPerMonth`. Divide seconds by 3600 before comparing. `hardStop` true: once the month's usage plus the estimate of new work passes the quota, new compute work is refused (`422` `quota_exceeded`); false: it is admitted with a warning. The quota is a Workspace setting; `compute-setup` covers changing it. What compute costs: `billing.metric-usage-by-organization` with `compute.cost` (Reading the numbers); `byTaskType` says which kind of work spent it, and `usage-events.list` with `compute.cost` the GPU class and machine of each attempt.
 
 **Storage**: `storage-usage.summary` (`workspaceId`): `totalBytes` split into `rawBytes` and `derivedBytes`, `connectedBytes` (data that stays in the user's own connected storage), the `topDatasets` and a `trend`. `storage-usage-snapshots.list` (`workspaceId`) adds the daily history: `snapshotAt` and `tierBreakdown` per storage tier. What storage costs: `billing.metric-usage-by-organization` with `storage.gb_month.standard` (and the other `storage.gb_month` tiers): the period's average GB-month per Workspace in `workspaces`, priced in `pricing`.
 
@@ -167,6 +168,7 @@ Report sizes in GB or TB, the three largest Datasets by name, and the trend in o
 - Report every entry at or above 90% of its limit (where rFabric itself starts to warn), and when it resets.
 - `degraded` true: billing data could not be loaded fully; the figures may be stale. Say so and read again later.
 - No entries: no current Subscription, or the plan limits nothing.
+- `compute.gpu_seconds` with `limit` `"0"` and `enforcementMode` `hard` (the Free plan): the plan includes no GPU compute on rFabric's capacity. Launching work that needs a GPU on a rFabric-managed pool is refused with `429` `quota_exceeded`; CPU work, and GPU work on the user's own connected or self-hosted pools (`compute-setup`), still run. A plan with GPU compute is the way out (step 10).
 - A lift rFabric granted: `billing-entitlement-overrides.list` shows it (`beo_...`, `liftedLimit`, `expiresAt`, `status` `active`). It ends by itself at `expiresAt`.
 
 The Workspace compute quota of step 3 is a separate limit with its own setting (`compute-setup`). A refusal names which one: `429` from this step's quota, `422` from the compute quota.
@@ -180,8 +182,8 @@ The Workspace compute quota of step 3 is a separate limit with its own setting (
 
 `billing.cost-preview` with `organizationId`, `metricCode` and `projectedQuantityDelta` (the extra units, as a string) returns `projectedMonthlyDeltaCents` in `currency` and the `pricingModel`: how much this period's amount grows, through the account's included units, tiers and packages. It is a POST that changes nothing; the host may still ask the user to approve it.
 
-- Take `metricCode` from the quota state or a `usage` line, and its unit from `billing.metric-usage-by-organization`. Compute work is metered as `compute.gpu_seconds` and `compute.cpu_seconds`: 4 GPUs for 2 hours is `"28800"`.
-- `unavailable` true with a zero amount: the plan has no price for that metric. Report "no price", not "free".
+- Take `metricCode` from the quota state or a `usage` line, and its unit from `billing.metric-usage-by-organization`. Compute on rFabric's capacity is billed as `compute.cost` in USD: send the launching skill's cost estimate as the delta, for example a training preview's `estimateCostUsd` of 12.5 as `"12.5"`, or an estimate in micro-USD (`costMicros`) divided by 1,000,000. GPU or CPU seconds tell what counts against a quota, not what is billed. Work on the user's own connected or self-hosted pools adds no `compute.cost`: rFabric bills none of it.
+- `unavailable` true with a zero amount: no component prices every event of the metric. Report "no price", not "free", unless the plan prices it only through components with a `usageFilter` (step 1): then price it by hand with the `price` of the usage line whose filter matches the work (its GPU class, for example) and say so.
 - Add the remaining quota (step 5), the budgets (step 5) and the compute quota (step 3): a job the user can afford may still be refused by a limit.
 - The launching skill (`training-run`, `simulation-suite`, `enrichment`, `evaluation-job`) gives the job's own estimate; use this step to turn units into money.
 
@@ -247,7 +249,7 @@ Tell the user the object key and row count. Without a storage connection, page `
 | `403` `FORBIDDEN` naming `billing:administer` | the read or change needs `billing:administer` | name the permission; with `billing:readUsage` only, answer per Workspace with `billing.cost-query` and `workspaceId` |
 | `404` `NOT_FOUND` "Subscription not found" on preview, forecast or cost preview | no current Subscription | report usage quantities (step 2) without prices; a plan starts with rFabric |
 | `403` on quota lifts, credits, finalizing, voiding or marking an Invoice paid, adjustments, resolving a dispute | rFabric runs these | tell the user what to ask rFabric for and where the result shows (a lift in quota state, a credit, an Invoice status) |
-| `429` `quota_exceeded` | a `hard` plan limit is reached | step 5 and the Decisions table |
+| `429` `quota_exceeded` | a `hard` plan limit is reached; with `metricCode` `compute.gpu_seconds` and `limit` `"0"` on launching GPU work, the plan includes no GPU compute on rFabric's capacity (the Free plan) and nothing was started | step 5 and the Decisions table; for GPU work, change the plan (step 10) or run it on the user's own pool (`compute-setup`) |
 | `422` `quota_exceeded` when launching compute work | the Workspace compute quota with `hardStop` | step 3; raising it is a setting (`compute-setup`) |
 | `budget_exceeded` (422) with `billingBudgetId` in `details` | an `enforce` budget reached its amount for the period; new compute is stopped | show the budget's `spentCents` against `amountCents`; on the user's decision raise the amount (step 5), or wait for `periodEnd` in `details` |
 | `422` `VALIDATION_ERROR`, `reason` `invoice_not_finalized` in `details`, on a dispute | the Invoice is a `draft` | wait until rFabric finalizes it |
@@ -286,7 +288,7 @@ Tell the user the object key and row count. Without a storage connection, page `
 
 | Step | CLI |
 | --- | --- |
-| Overview, one metric | `rfabric billing overview-by-organization`, `rfabric billing metric-usage-by-organization --billable-metric-code compute.gpu_seconds` |
+| Overview, one metric | `rfabric billing overview-by-organization`, `rfabric billing metric-usage-by-organization --billable-metric-code compute.cost` |
 | Billing account, plans | `rfabric billing-account ls`, `rfabric plan ls --currency <currency>` |
 | Invoices and line items | `rfabric invoice ls`, `rfabric invoice-line-item ls`, `rfabric billing invoice-line-items-explanation <line-item-id>` |
 | Credits, disputes | `rfabric credit ls`, `rfabric billing disputes --invoice-line-item <line-item-id> --reason "<reason>"`, `rfabric billing-dispute ls` |

@@ -8,3 +8,4 @@ statement.drafted
 statement.finalized
 mission.completions
 intervention.sessions
+compute.cost
