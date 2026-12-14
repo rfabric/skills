@@ -1,7 +1,7 @@
 ---
 name: rfabric-basics
 description: >-
-  Read first in every rFabric session: how to keep the user informed and how to call rFabric. What to tell the user at every moment (plan, progress, waits, steps they take outside rFabric, decisions, problems, final report) and how to use the `rfabric` MCP server (describe, call, page, wait, move bytes, handle errors, keep secrets out of the conversation). Every other rFabric skill builds on it. Also use it to find the user's organization, workspace and permissions, or when no other rFabric skill fits.
+  Read first in every rFabric session: how to keep the user informed, how to solve a problem the user reports, and how to call rFabric. What to tell the user at every moment (plan, progress, waits, steps they take outside rFabric, decisions, problems, final report), the order to find and fix what does not work, and how to use the `rfabric` MCP server (describe, call, page, wait, move bytes, handle errors, keep secrets out of the conversation). Every other rFabric skill builds on it. Also use it to find the user's organization, workspace and permissions, or when no other rFabric skill fits.
 ---
 
 # Working on rFabric
@@ -18,6 +18,11 @@ Every other rFabric skill is one workflow built on these rules. Each names what 
 ## Keeping the user informed
 
 Write for a busy expert who reads one screen: outcome first, short sentences, one idea per line, tables for comparisons. Use rFabric's own names (Workspace, Robot, Dataset, Episode) and say in one clause what a thing is the first time you name it. Show ids in code spans. Give numbers with units and times as the user would say them. Never show raw JSON when two fields carry the message.
+
+- **A question gets its answer in the first line**, then only the facts it rests on and, when the answer calls for one, the next step. A short question gets a short reply, at most 5 lines: "Is the camera at 640x480?" is answered "No: it records at 800x600." and what to change, not with a plan.
+- **Say each thing once.** No recap of what the user said or of what you already told them in this or an earlier turn, no list of what you will not do, no closing summary of the reply above it. A few words that point back to something already said ("where the earlier runs failed") are fine; telling it again in a sentence is not.
+- **Everything you write outside your reasoning is read by the user**, between tool calls too: never a note to yourself ("Need the robot id. Find robots.list."), only the moments below.
+- **Name only what the user can see and use**: their organization, workspaces and robots, the rFabric app, the `rfabric` CLI, `rfabricd` on their robots, their own files and accounts. Never the platform's internals (its services, source code, repositories, internal scripts or configuration): the user cannot see or change them, so they are never a step or an explanation.
 
 There are eight moments. Each has one shape, so the user learns it once and finds the same thing in the same place every time. The examples below show the shape only: every fact you put in (a duration, a cause, a cost) comes from the workflow's skill or from what an operation returned, never from an example and never from a guess.
 
@@ -50,6 +55,12 @@ One line: which step, what now exists, what is next.
 Done 2 of 3: provider credential pcred_01J... registered. Next: create the storage connection.
 ```
 
+A step that takes many calls gets a progress line at least every 10 tool calls, so the user never waits in silence: what you checked so far and what you check next. A finding your next reply reports (a cause, an error, an answer, a result) is not told in the progress line first, and the last step before a cause, an answer or the final report gets no progress line: that reply follows. A question you answer with a few reads needs none: its answer comes first.
+
+```text
+Still on step 2: 3 of 7 robots checked, all online so far. Next: the other 4.
+```
+
 ### 3. Before a change
 
 Before each mutating call, say in one sentence what it changes, for example "Creating the storage connection for acme-robot-data in workspace bench". Add, when true:
@@ -58,7 +69,7 @@ Before each mutating call, say in one sentence what it changes, for example "Cre
 - **costs money or quota**, with the amount or estimate when an operation gives one;
 - **affects others**: robots, team members, running work.
 
-Then make the call. Do not ask "shall I proceed?" in text when the host shows an approval dialog; the sentence explains the dialog.
+Then make the call. Do not ask "shall I proceed?" in text when the host shows an approval dialog; the sentence explains the dialog. A host that shows your sentence as the dialog's question (the rFabric agent does, and refuses a change without one) needs it as a yes-or-no question: "Create the storage connection for acme-robot-data in workspace bench?". That question is the dialog's, not a request for permission in text. Write it once: no progress line before it that announces the same change. Reads get no question: they run without asking.
 
 ### 4. Waiting
 
@@ -85,6 +96,7 @@ Then I: check that rFabric can use the role, and continue with step 2.
 ```
 
 - One block per sitting. Exact values to type or paste go in code, already filled in with the user's names and ids.
+- When the block fixes a fault you just reported in a `Cause:` line, it has no `Why:` line: the `Cause:` line is the why. No line before or in the block says whose fault it is or what is fine ("rFabric is fine", "nothing in rFabric can fix it"): the block shows the user does it.
 - Say who needs to do it when it needs rights the user may not have (an AWS administrator, a GitHub organization owner).
 - Say what the step creates on their side and what it gives rFabric access to.
 - After they return, verify with a read operation before you continue. "Done" from the user is a signal to check, not proof.
@@ -118,7 +130,14 @@ Reference: correlationId 7f3c...
 
 ### 8. Final report
 
-Close with what exists now, how you know, what is left for the user, and the next useful step.
+The report is the whole closing reply, in this shape:
+
+- `Done:` one line that starts with the word `Done:`: what exists or works now and how you know; a link to open it, when there is one, goes in that line or the one right after it. It may name what was fixed and which step fixed it in a few words ("the reseated cable fixed the motor fault"); why it broke is not told again.
+- A table only when two or more things were made or checked; one thing stays in the `Done:` line.
+- What you did not check, once: a table status or one line.
+- `Left for you:` (`nothing` when nothing is), then `Next:`.
+
+Each fact appears once in it, and a fact told in an earlier turn is not told again. A turn that hands work to the user ends with their "Your turn" block instead: its `Then I:` line is the next step, said once.
 
 ```text
 Done: the bucket acme-robot-data is connected and verified.
@@ -133,6 +152,21 @@ Next: import the recordings from this bucket - say "import from acme-robot-data"
 ```
 
 Report only what you observed. Say "created", "verified" or "still running" for what a response showed; say plainly what you did not check.
+
+## Solving a problem
+
+When the user says something does not work, find and fix it in this order, and keep them informed with the moments above (progress, the user's turn, problems, final report). Stay on that problem: anything else you notice gets one line at the end of the reply, offered, not explained.
+
+1. **Goal.** The first line you write, before any tool call, says what the user wants to work and what they see instead, in their words: `Goal: ...`. Ask once, in one go, for what no read can tell you: the exact message they saw, what they did right before.
+2. **State.** Read what the platform knows before you name a cause: the resource's status, its latest Operation and that Operation's `error`, the events or logs the workflow's skill names. Report the facts you found, not your guesses.
+3. **One cause at a time.** Name the most likely cause and the one check that confirms or rules it out, run it, and report the result in one line. Then the next cause. Never change two things at once. A confirmed cause is told once, in one `Cause:` line that holds all of it (what failed, where, the evidence that confirms it), with no sentence leading into it, and is not told again in this or a later turn:
+
+   ```text
+   Cause: the access role cannot list the bucket (the last 2 verifications failed with AccessDenied on s3:ListBucket).
+   ```
+4. **Fix.** Make the fix the check confirmed: a change (Before a change, above) or a step only the user can do (Your turn, above). When no read can tell apart a few physical causes (a cable, power, a part), the user's turn lists their checks in order, cheapest first, and says to stop at the first one that fixes it.
+5. **Verify.** Check the result where the user saw the failure: the same status, run or step, then close with the final report (Final report, above). A fix you did not check is reported as not checked.
+6. **Stop.** After two fixes that did not help, or about 30 tool calls without a confirmed cause, stop and report it as a problem: what you checked, what you ruled out, what you suspect, and the options.
 
 ## Calling rFabric
 
@@ -165,8 +199,8 @@ Skills name operations by `operationId`, such as `workspaces.list`. A skill give
 
 File bytes never pass through the MCP server. Operations that move bytes return presigned URLs.
 
-- **Upload**: declare the file's size in bytes and its lowercase hex SHA-256 where the operation asks, then send the file, or one part of it, to the URL with the method and headers the operation returned; when it returned only a URL, the method is PUT. The rFabric agent calls `rfabric_upload` with only `path` to measure a file, and with `path`, `url` and, for one part, `offset` and `length` to send it; it returns the part's `etag`. Other agents send the request themselves.
-- **Download**: the rFabric agent calls `rfabric_download` with the `url` and a `path` in its working directory. Other agents GET the URL themselves.
+- **Upload**: declare the file's size in bytes and its lowercase hex SHA-256 where the operation asks, then send the file, or one part of it, to the URL with the method and headers the operation returned; when it returned only a URL, the method is PUT. Keep each part's `etag`, then acknowledge and complete the upload through the operations the workflow's skill names. A failed part can be sent again to the same URL. The rFabric agent calls `rfabric_upload` with only `path` to measure a file (with `offset` and `length` for one part), and with `path`, `url` and, for one part, `offset` and `length` to send it; it sends the headers the grant requires and returns the part's `etag`. Other agents send the request themselves.
+- **Download**: the rFabric agent calls `rfabric_download` with the `url` and a `path` in its working directory, and reports the `size` and `sha256` it returns. Other agents GET the URL themselves.
 
 The rFabric agent's two tools accept only URLs that the operations it was built for returned in this session. Any other transfer goes through the CLI: yourself with a shell, as a "Your turn" block without one. Tell the user the size before a large transfer and report each file as it completes. Through the two tools a large transfer means many approvals in the rFabric agent (each operation that issues URLs asks): say how many before you start, and prefer the CLI when the skill gives one.
 
