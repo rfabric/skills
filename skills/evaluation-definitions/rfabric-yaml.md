@@ -92,6 +92,7 @@ In simulation, `graded: person` with no `success` sends the finished case to `aw
 | --- | --- | --- | --- |
 | `within: 30s` | the simulation's: how long the robot has in each case | `limits.missionSimS` | required in simulation |
 | `limit: 20m`, or `limit: {total: 20m, case: 5m}` | real time: the whole evaluation, and each case | the job's wall deadline; `limits.wallS` | the budget of what started it (the pull request budget); each case 10 times `within` |
+| `limit: {case: 90s}` with `where: robot` | real time: each run on the robot | `rolloutPlan.timeoutS` (the run's `timeoutS`) | a run lasts until the session ends or an abort; a total limit is refused on robots |
 
 A stalled simulation uses real time without advancing its own clock, so `within` is never the cost cap.
 
