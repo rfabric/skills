@@ -172,12 +172,11 @@ Done when no run of the job is `awaiting_execution` (`evaluation-jobs.progress`,
 
 ### 5. Read the review queue and claim a run
 
-For runs that have evidence to judge from (replay or simulation runs of a human-graded protocol), and `real_robot` runs served remotely: every one of those waits here. Beside its evidence, such a run's room recording is on the robot's session (`interactive-media-sessions.recording-url`, 404 when the session recorded nothing, which then ends with `recordingStatus` `unrecorded`: a session records only with a control source, such as the run's model, and not under `recordingPolicy` `none`); not under a blind protocol, since the session names the Artifact.
+For runs that have evidence to judge from (replay or simulation runs of a human-graded protocol), and `real_robot` runs served remotely: every one of those waits here. A `real_robot` run's robot moves on to its next run as soon as this one turns `awaiting_review`; the run is graded later, from its recording: one `video` evidence per robot camera, and the robot's joint state at every control tick (`robot_state_log`). Its `recordingStatus` says whether the recording is ready: `pending` or `recording`, the videos are not finished yet and grading waits for them (Problems); `recorded`, every camera has its video; `partial`, at least one camera has none; `unrecorded`, no video (the robot has no camera, or its recording never started). Grade from what there is, or release the run when it is not enough to judge.
 
 - `evaluation-runs.queue-stats` with `workspaceId`: `queueDepth` (runs waiting), `claimedDepth`, `agingCount` (waiting longer than `agingThresholdHours`).
-- The queue, oldest first: `evaluation-runs.list` with `query` `{"workspaceId": "wks_...", "status": "awaiting_review", "sort": "createdAt:asc"}`. Narrow with `protocolId`, `scenarioId`, `jobId` or `robotId`. A row with `claimedBy` set is someone else's.
+- The queue, oldest first: `evaluation-runs.list` with `query` `{"workspaceId": "wks_...", "status": "awaiting_review", "sort": "createdAt:asc"}`. Narrow with `protocolId`, `scenarioId`, `jobId` or `robotId`. A row with `claimedBy` set is someone else's. Tell the user how many runs wait and which one is next.
 - `evaluation-runs.claim` reserves the run for the user so two people do not judge the same one unknowingly. `evaluation-runs.release` gives it back: release every claimed run the user does not finish.
-- Tell the user how many runs wait and which one is next.
 
 ### 6. Read what to judge
 
@@ -186,7 +185,7 @@ For runs that have evidence to judge from (replay or simulation runs of a human-
 | Field | Use |
 | --- | --- |
 | `definitionOfDone` | `criterionName`, `criterionDescription`, `scenarioDescription`, `safetyConstraintCount`: what success means |
-| `evidence` | the files to look at: `id`, `type`, `format`, `sizeBytes`, `timeRange`. Empty: a by-hand run; the user grades it only if they watched it (step 4), else release it |
+| `evidence` | the files to look at: `id`, `type`, `format`, `sizeBytes`, `timeRange`, `meta`. A `real_robot` run: one `video` (`video/mp4`) per camera, its `meta` naming the `camera` and its `timeRange` in seconds on the run's clock from the rollout start (`startS` is usually negative: the camera started first); and one `robot_state_log` (`application/x-ndjson`), one JSON object per control tick: `monotonicTimeS` (the clock of the run's events), `tick`, `values` (the measured joint state, per state name), `applied` (the actions applied to the robot, per action name), `selected` (the control source that held each action group), `null` where there was no value. Empty: a by-hand run; the user grades it only if they watched it (step 4), else release it |
 | `blind` | `true`: the subject, the job and other graders' verdicts are withheld (`subject`, `jobId`, `peerVerdicts` are `null`) |
 | `requiredVerdicts`, `verdictsSoFar` | how many independent verdicts the run needs, and has |
 | `needsAdjudication` | `true`: graders disagreed; the next verdict decides (step 8) |
@@ -268,6 +267,7 @@ For whoever leads the grading:
 | `CONFLICT` 409 "does not admit human-recorded measurements" | the protocol's grading mode takes no values from a person | drop `measurements`, send `state` |
 | `CONFLICT` 409 on claim: "already claimed by" | someone else has the run | take the next one |
 | `CONFLICT` 409 on grade: "not 'awaiting_review'" | the run is not in the queue (already final, or not executed yet) | refresh the queue |
+| `CONFLICT` 409 on grade, `reason` `run_recording_pending` in `details` | the run's videos are not finished (`recordingStatus` `pending` or `recording`); no verdict was recorded | keep the claim; once `evaluation-runs.get` shows `recordingStatus` `recorded`, `partial` or `unrecorded`, watch the evidence (step 7) and grade |
 | `CONFLICT` 409 "has already submitted" | the user already judged this run in that role | take the next one; a verdict is not replaced |
 | `CONFLICT` 409 on grade naming a stage, `lastCompletedStage` or a failure category | unknown stage key, both stage forms sent, stages sent for criteria without stages, `success` `true` without full completion, or a category the criteria does not declare | fix the body from the criteria's `stages` and `failureCategories` |
 | `CONFLICT` 409 "cannot also adjudicate" | the user graded this run and may not break its tie | someone else with `evaluationReview:adjudicate` decides |

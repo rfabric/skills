@@ -144,7 +144,7 @@ Say first: once a source is ready the robot moves under the model, with no perso
 }
 ```
 
-- Optional: `selection` per group (`{"arm": {"rule": "freshest", "switchMarginTicks": 2}}`), `recordingPolicy` (`full` default, `partial`, `none`: nothing is recorded; otherwise recording starts once the session is `live` with a control source, a model or an operator), `maxObservationAgeTicks` (default `chunkSize`: older observations are not offered), `maxCameraSkewTicks` (default 2).
+- Optional: `selection` per group (`{"arm": {"rule": "freshest", "switchMarginTicks": 2}}`), `recordingPolicy` (`full` default, `partial`, `none`: nothing is recorded, and the session cannot run a `real_robot` evaluation run; otherwise recording starts once the session is `live` with a control source, a model or an operator), `maxObservationAgeTicks` (default `chunkSize`: older observations are not offered), `maxCameraSkewTicks` (default 2).
 - A source: `priority` 0 to 999 (operators are 1000), `standby`, `sourceSettings` `refillS` (seconds of queued actions below which the model is asked again; null: back to back).
 - It returns the session `starting`, with `embodimentFingerprint` (compare with the table in step 3) and each source's `embodimentDifferences` (`path`, the model's value, the robot's): tell the user the differences that remain.
 

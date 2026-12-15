@@ -182,7 +182,7 @@ The latest proven publish of each definition directory on the default branch sel
 | Publish | publish on merge and set baselines |
 | Train | start training from a protected tag, `new data` or a schedule, within a monthly GPU-hour budget (`training.md`) |
 | Deploy | request a deployment of a fleet from a protected tag; its approval and start gates still decide (`training.md`) |
-| Robot evaluation | request evaluations with `where: robot` on a fleet; publishing those definitions needs no grant. An operator at the robot starts every run |
+| Robot evaluation | request evaluations with `where: robot` on a fleet; publishing those definitions needs no grant. rFabric dispatches every run to a free robot of the fleet; a person grades each run from its recording |
 
 Only Train and Deploy have `protection`: `protected`, `not_protected` or `unknown`. A repository administrator sets it in the provider (the provider file); `repository-grants.refresh-protection` reads it again. Train uses `tagPattern`; Deploy checks the tags of every deployment published for the grant's fleet on GitHub and GitLab. GitLab can prove protection through the deployment environment instead.
 
