@@ -266,7 +266,7 @@ They need a signed-in `rfabric` CLI; `--output json` prints what the API returne
 | --- | --- |
 | Create the job | `rfabric export-job create --data @job.json [--storage-connection <connection-id>]` (`--storage-connection` delivers to that connection) |
 | List and read jobs | `rfabric export-job ls`, `rfabric export-job get <job-id>`, `rfabric export-job files <job-id>` |
-| Download the bundle in one command | `rfabric export-job download <job-id> [--dest <file>] [--resume]`; writes the bundle under its own name unless `--dest` names one, then step 7 checks it |
+| Download the bundle in one command | `rfabric export-job files <job-id> --download <dir> [--resume]`; writes the bundle to `<dir>/<exportFormat>-<time>.tar.gz` (the name `export-job files` lists) and checks its size and SHA-256; `--resume` continues a partly written file; rename it to export.tar.gz, then step 7 checks it |
 | Wait for a job | `rfabric export-job wait <job-id> --wait-timeout 30m` |
 | Cancel a job | `rfabric export-job cancel <job-id>` |
 | Timeseries to a file | `rfabric sensor-stream timeseries export <sensor-stream-id> --channels <keys> --start-ns <ns> --end-ns <ns> --format parquet --output <file>` |

@@ -154,7 +154,7 @@ Show the user the mapped samples next to the source values. The preview checks o
 
 `conversion-jobs.create` as in step 4 of `SKILL.md`, with:
 
-- `sourceLocation` copied from the earlier job: `kind`, `mode`, `storageConnectionId` or `uploadGroupId`, `rootKey`, `metadata`, and for each member `relativePath`, `role`, `sizeBytes`, `sha256`. Nothing is uploaded again.
+- `sourceLocation` copied from the earlier job: `kind`, `materializationMode`, `storageConnectionId` or `uploadGroupId`, `rootKey`, `metadata`, and for each member `relativePath`, `role`, `sizeBytes`, `sha256`. Nothing is uploaded again.
 - `parentConversionJobId`: the earlier job.
 - `mappingTemplateId` and `mappingTemplateVersion`: the record from step 4 or 6.
 

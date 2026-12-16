@@ -238,7 +238,7 @@ Bucket notifications reach an import only after it was started once. Neither not
 | Step | CLI |
 | --- | --- |
 | Browse and probe | `rfabric storage-connection list-objects <connection-id> --prefix <prefix>`, `rfabric storage-connection lerobot-probes <connection-id> --prefix <prefix>` |
-| Create | `rfabric dataset-import create --storage-connection <connection-id> --field name=<name> --field sourcePrefix=<prefix> --field materializationMode=copy` |
+| Create | `rfabric dataset-import create --storage-connection <connection-id> --field name=<name> --field sourcePrefix=<prefix> --materialization-mode copy\|link` (default `copy`; `link` only from a storage connection) |
 | Start and follow | `rfabric dataset-import start <import-id> --wait` |
 | Runs | `rfabric dataset-import runs ls <import-id>`, `rfabric dataset-import runs get <import-id> <run-id>`, `rfabric dataset-import runs rerun <import-id> <run-id>` |
 | Producer signal | `rfabric dataset-import datasets-notify <import-id> --root-key <root>` |

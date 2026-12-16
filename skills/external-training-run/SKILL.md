@@ -263,7 +263,7 @@ A W&B project import keys each run by its W&B run id. To bring the same project 
 | Read media, run outputs | `rfabric training-run media ls <run-id>`, `rfabric training-run outputs ls <run-id>`, `rfabric training-run outputs download <run-id> --dir <dir>` |
 | Register a Checkpoint for upload | `rfabric checkpoint create --data '{"trainingRunId":"run_...","step":20000,"formatLabel":"safetensors"}'` |
 | Upload and wait for verification | `rfabric checkpoint upload <checkpoint-id> <dir> [--verify-timeout 30m]` |
-| List files, download | `rfabric checkpoint files <checkpoint-id>`, `rfabric checkpoint download <checkpoint-id> <dir>` |
+| List files, download | `rfabric checkpoint files <checkpoint-id> [--download <dir>] [--resume]`; `--download` writes each file to `<dir>/<relativePath>` and checks its size and SHA-256 |
 | Reproducibility record | `rfabric training-run reproducibility-export <run-id>` |
 | Full export | `rfabric api get /api/training-runs/<run-id>/export` |
 | Import finished runs | `rfabric training-run import --source-tracker <wandb or generic> --rows @rows.json [--workspace <workspace slug or id>]`; prints how many runs were imported and updated, and each failed row |
