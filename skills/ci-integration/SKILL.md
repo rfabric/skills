@@ -95,7 +95,7 @@ Without a shell, write the files yourself: rfabric.yaml from `rfabric-yaml.md`, 
 
 ### 3. Check the file
 
-`definition-directories.create` with `action` `preview` writes nothing. Body: `workspaceId`, `path` (the definition directory path, `""` at the root), `files` (rfabric.yaml and each YAML file it names as `{"path", "content"}`), `assetContents` (per asset path: `contentHash`, `contentSize`; for an asset folder, `rootPath`), and `expand` true to see every entity with its defaults. For a connected repository preview, send `integrationConnectionId` with `ci` so ownership and proven builds are resolved as that repository. `rfabric check` does this when the checkout identifies a single matching connection. It also packs asset folders, and exits 0 when valid or 3 with problems.
+`definition-directories.create` with `action` `preview` writes nothing. Body: `workspaceId`, `path` (the definition directory path, `""` at the root), `files` (rfabric.yaml and each YAML file it names as `{"path", "content"}`), `assetContents` (per asset path: `contentHash`, `contentSize`, `crc32c`; for an asset folder, `rootPath`), and `expand` true to see every entity with its defaults. For a connected repository preview, send `integrationConnectionId` with `ci` so ownership and proven builds are resolved as that repository. `rfabric check` does this when the checkout identifies a single matching connection. It also packs asset folders, and exits 0 when valid or 3 with problems.
 
 Tell the user:
 

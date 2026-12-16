@@ -139,7 +139,7 @@ Then I: read the record back to you and save it once you confirm. It cannot be c
 
 - Fill in the subject from the job and the limit from `timeoutS`.
 - "Bring back": one line per metric a person records and per `state` fact (step 1). The last three lines are the verdict answers: include them for a `human` protocol, and for a `hybrid` one recorded without `state`; take stages and categories from the criteria.
-- The weights of a Checkpoint: `checkpoints.download-url` returns download URLs. For a LeRobot policy the command that runs it on a robot is `lerobot-rollout` (https://huggingface.co/docs/lerobot/inference), with the ports and cameras used when the data was recorded.
+- The weights of a Checkpoint: `checkpoints.files` lists its files, each with a `downloadUrl`. For a LeRobot policy the command that runs it on a robot is `lerobot-rollout` (https://huggingface.co/docs/lerobot/inference), with the ports and cameras used when the data was recorded.
 - The user sets the pace. Do not poll while they work.
 
 ### 4. Record the execution
@@ -185,7 +185,7 @@ For runs that have evidence to judge from (replay or simulation runs of a human-
 | Field | Use |
 | --- | --- |
 | `definitionOfDone` | `criterionName`, `criterionDescription`, `scenarioDescription`, `safetyConstraintCount`: what success means |
-| `evidence` | the files to look at: `id`, `type`, `format`, `sizeBytes`, `timeRange`, `meta`. A `real_robot` run: one `video` (`video/mp4`) per camera, its `meta` naming the `camera` and its `timeRange` in seconds on the run's clock from the rollout start (`startS` is usually negative: the camera started first); and one `robot_state_log` (`application/x-ndjson`), one JSON object per control tick: `monotonicTimeS` (the clock of the run's events), `tick`, `values` (the measured joint state, per state name), `applied` (the actions applied to the robot, per action name), `selected` (the control source that held each action group), `null` where there was no value. Empty: a by-hand run; the user grades it only if they watched it (step 4), else release it |
+| `evidence` | the files to look at: `id`, `type`, `format`, `sizeBytes`, `timeRange`, `meta`. A `real_robot` run: one `video` (`video/mp4`) per camera, its `meta` naming the `camera` and its `timeRange` in seconds on the run's clock from the rollout start (`startS` is usually negative: the camera started first), listed with `sizeBytes` null while `recordingStatus` is `pending` or `recording` and watchable once it is `recorded` or `partial`; and one `robot_state_log` (`application/x-ndjson`), one JSON object per control tick: `monotonicTimeS` (the clock of the run's events), `tick`, `values` (the measured joint state, per state name), `applied` (the actions applied to the robot, per action name), `selected` (the control source that held each action group), `null` where there was no value. Empty: a by-hand run; the user grades it only if they watched it (step 4), else release it |
 | `blind` | `true`: the subject, the job and other graders' verdicts are withheld (`subject`, `jobId`, `peerVerdicts` are `null`) |
 | `requiredVerdicts`, `verdictsSoFar` | how many independent verdicts the run needs, and has |
 | `needsAdjudication` | `true`: graders disagreed; the next verdict decides (step 8) |

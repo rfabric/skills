@@ -11,7 +11,7 @@ The user ends up with recordings made on a robot that arrive in the workspace as
 - **Recording profile**: the Robot's saved recording command, its environment, data root, format and timeouts.
 - **Upload rule**: one setting that says how `rfabricd` uploads recordings (auto-upload, skip patterns, windows). It resolves robot override, then fleet, workspace, organization, default.
 - **RecordingSession** (`rec_...`): one run of the recording profile on the robot, started from rFabric.
-- **UploadGroup** (`ugrp_...`): all files of one recording, uploaded as a unit. A complete group starts a **DatasetImport** (`dsi_...`), which creates the **Dataset** (`ds_...`).
+- **UploadGroup** (`ugrp_...`): all files of one recording, uploaded as a unit into the workspace's data storage. A complete group starts a **DatasetImport** (`dsi_...`), which moves its files into the **Dataset** (`ds_...`) it creates. Uploaded files that nothing imports, converts or uses are deleted 7 days after their upload group ends; the recording stays on the robot until `deleteVerifiedAfterDays` (step 4) removes it.
 - **CollectionCampaign** (`ccmp_...`): an episode target over a time window, counted as episodes arrive.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
@@ -181,7 +181,7 @@ After `completed`, `rfabricd` waits for the quiet window, checks the recording i
 | --- | --- |
 | `open` | files are still arriving |
 | `complete` | all files arrived; the import starts |
-| `partial`, `failed` | files are missing or the upload failed; nothing imports. See Problems |
+| `partial`, `failed` | files are missing or the upload failed; nothing imports, and the group's files are deleted 7 days later. See Problems |
 
 Tell the user: uploaded recordings play from their source video; no streaming renditions are generated unless asked for (`dataset-import`). Give `https://app.rfabric.io/open/<datasetId>`.
 

@@ -53,6 +53,13 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | Chosen episodes | Only episodes matching a filter or query | Collect ids with `episodes.list` (every page), send `scope.episodeIds` |
 | Episodes of a DatasetVersion | The recipient should get exactly what a version froze | `episodes.list` with `datasetVersionId`, then `scope.episodeIds`. The bundle holds those episodes' stream files, not the version's prepared training files |
 
+**Where the bundle goes** (`deliveryTarget`).
+
+| Option | Choose when | Consequence |
+| --- | --- | --- |
+| `download` (recommended) | the archive should end up on a computer | written once to the workspace's data storage; steps 6 and 7 download and check it |
+| `storage_connection` | the archive should land in a bucket of the user's or a partner's | written once into the storage connection `storageConnectionId` names, any `verified`, `writable` connection the workspace sees (`storage-connection`), at `<prefix>workspaces/<workspaceId>/export-jobs/<exportJobId>/`; no download: once `completed`, `export-jobs.files` names the object, and step 7 runs on a copy fetched from the bucket |
+
 ## Steps
 
 ### 1. Settle what leaves rFabric
@@ -101,7 +108,7 @@ Say before the call: this copies the data of N episodes into a bundle on rFabric
 }
 ```
 
-`export-jobs.create` returns the job with `status` `queued` and its `exportAuditId`. Keep `exportFormat` `archive_bundle` and `deliveryTarget` `download`: this workflow ends in a download. Done when you hold the `exj_...` id.
+`export-jobs.create` returns the job with `status` `queued` and its `exportAuditId`. Keep `exportFormat` `archive_bundle`. For `storage_connection` delivery send `"deliveryTarget": "storage_connection"` and `storageConnectionId`; for `download` send no `storageConnectionId`. Done when you hold the `exj_...` id.
 
 ### 5. Follow the job
 
@@ -111,7 +118,7 @@ Poll `export-jobs.get` every 15 seconds. `status` goes `queued` -> `running` -> 
 - **Redo**: a `failed` or `cancelled` job never runs again. Read `errorMessage`, fix the cause (Problems), and create a job with the same body. The old job stays in `export-jobs.list` as the record of the attempt; `export-jobs.transitions` shows who moved it and when.
 - **Find earlier jobs**: `export-jobs.list` with `workspaceId`, `deliveryTarget` `download` and `status`. The bundle of a `completed` job is downloaded from step 6. Jobs whose `deliveryTarget` is `dataset_version` belong to a version freeze (`dataset-version`), not to this workflow.
 
-Done when `status` is `completed`: the job then has `byteSize`, `partSizeBytes`, `partCount` and `manifestChecksum`.
+Done when `status` is `completed`: the job then has `byteSize`, `partSizeBytes`, `partCount`, `manifestChecksum`, and where the bundle is (`objectUri`, `storageConnectionId`). `export-jobs.files` lists the bundle with its `sizeBytes` and a `downloadUrl`.
 
 ### 6. Download the bundle
 
@@ -224,6 +231,8 @@ Then report: job id, episodes, size, `manifestChecksum`, where the archive and t
 | 422, "Export scope resolves to zero episodes" | The scope names no `datasetIds` or `episodeIds` that hold episodes | Fix the scope and preview again (step 3) |
 | 403 `FORBIDDEN`, "Inaccessible episodes: ..." | Some episodes belong to another workspace | Remove them, or export them from their own workspace |
 | 422 with `field` in `details` naming `deliveryTarget` or the scope's `datasetVersionId` | Those values are reserved for a version freeze | Use `deliveryTarget` `download` and `scope.episodeIds` (Decisions) |
+| 404 `NOT_FOUND` naming the storage connection, on create | The workspace does not see that connection | Pick one from `workspaces-storage-connections.list` |
+| 422 `VALIDATION_ERROR`, `field` `storageConnectionId` in `details` | Missing for `storage_connection`, sent for another target, or the connection cannot be written now (`reason`: `revoked`, `not_verified`, `read_only`, `degraded`, `region_mismatch`) | Fix the body, or the connection (`storage-connection`) |
 | Job `failed`, `errorMessage` naming a file with no valid sha256 | A source file was registered without a checksum; a bundle only takes files it can vouch for | Tell the user which file; export without those episodes, or import that data again (`dataset-import`) and redo |
 | Job `failed`, `errorMessage` "does not exist" or "does not match its sha256" | A source file is gone or changed in storage | For data linked from the user's bucket, check the bucket and its `storage-connection`; otherwise report the job id and the file named |
 | The script stops with 409, "download requires completed" | The job is not `completed` | Step 5 |
@@ -255,8 +264,9 @@ They need a signed-in `rfabric` CLI; `--output json` prints what the API returne
 
 | Step | CLI |
 | --- | --- |
-| Create the job | `rfabric api post /api/export-jobs --data '<json>'` |
-| List and read jobs | `rfabric export-job ls`, `rfabric export-job get <job-id>` |
+| Create the job | `rfabric export-job create --data @job.json [--storage-connection <connection-id>]` (`--storage-connection` delivers to that connection) |
+| List and read jobs | `rfabric export-job ls`, `rfabric export-job get <job-id>`, `rfabric export-job files <job-id>` |
+| Download the bundle in one command | `rfabric export-job download <job-id> [--dest <file>] [--resume]`; writes the bundle under its own name unless `--dest` names one, then step 7 checks it |
 | Wait for a job | `rfabric export-job wait <job-id> --wait-timeout 30m` |
 | Cancel a job | `rfabric export-job cancel <job-id>` |
 | Timeseries to a file | `rfabric sensor-stream timeseries export <sensor-stream-id> --channels <keys> --start-ns <ns> --end-ns <ns> --format parquet --output <file>` |

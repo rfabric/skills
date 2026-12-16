@@ -8,9 +8,9 @@ description: >-
 
 The user ends up with a Dataset (`ds_...`) in their workspace, built from a directory on this machine. Upload moves the bytes; an import then creates the dataset:
 
-- **UploadSession** (`ups_...`): the upload of one file, sent in parts and verified against its SHA-256.
-- **UploadGroup** (`ugrp_...`): all files of one directory. It completes when every declared file completed.
-- **DatasetImport** (`dsi_...`): started by the completed group. It validates the files and creates the Dataset, its Episodes (`ep_...`) and SensorStreams (`ss_...`).
+- **UploadSession** (`ups_...`): the upload of one file into the workspace's data storage (rFabric storage, or the user's bucket the workspace keeps its data in), checked against its declared size and CRC-32C.
+- **UploadGroup** (`ugrp_...`): all files of one directory, kept in the group's folder until the import moves them into the Dataset. It completes when every declared file completed. Uploaded files that nothing imports, converts or uses are deleted 7 days after their upload group ends.
+- **DatasetImport** (`dsi_...`): started by the completed group. It validates the files, moves them into the Dataset and creates the Dataset, its Episodes (`ep_...`) and SensorStreams (`ss_...`).
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -20,7 +20,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | --- | --- | --- | --- | --- |
 | 1 | Check the permission, inventory the directory, state file count and total size | agent | `introspect.whoami`, local files | reading every file once to measure it |
 | 2 | Open one upload session per file, all in one upload group | agent | `upload-sessions.create` | none |
-| 3 | Send the parts, acknowledge them, complete the file | agent | `upload-sessions.parts`, `upload-sessions.parts-acknowledge`, `upload-sessions.complete`, `upload-sessions.get` | per file: rFabric assembles it and reads it once to verify (up to 10 minutes plus 1 second per 16 MiB) |
+| 3 | Send the file as its grant says, complete it | agent | `upload-sessions.grant`, `upload-sessions.parts-acknowledge`, `upload-sessions.complete`, `upload-sessions.get` | per file: rFabric assembles it and checks its size and CRC-32C (seconds) |
 | 4 | Follow the upload group to its dataset import | agent | `upload-groups.get`, `upload-groups.progress` | none: the import starts when the last file completes |
 | 5 | Follow the import to the Dataset | agent | `dataset-imports.get`, `operations.get`, `dataset-imports.list-runs`, `datasets.processing-status` | the import run (15 minutes, then report and stop polling) |
 | 6 | Report | agent | `datasets.get` | none |
@@ -49,17 +49,17 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| The upload operations (steps 2 to 4) | few files, or no `rfabric` CLI on this machine | files go one after another and the session must stay open; every part is one transfer; in the rFabric agent the user approves at least 3 calls per file (open, acknowledge, complete) |
+| The upload operations (steps 2 to 4) | few files, or no `rfabric` CLI on this machine | files go one after another and the session must stay open; every part is one transfer; in the rFabric agent the user approves at least 2 calls per file (open, complete), 3 for a file sent in parts (acknowledge) |
 | `rfabric data upload` (recommended for many files or many GB) | the workspace has a Robot to attribute the data to | one command sends several files and parts at once: one approval instead of at least 3 per file; needs the `dataset:upload` permission (also `member`) and a Robot; the Dataset is named `upload-` plus 8 characters until renamed. With a shell, run it yourself after the user approves; without one, hand it over as a "Your turn" block. See "The rfabric CLI" below; you follow the import afterwards |
 
 **A stalled or interrupted upload** (see "Stalled sessions" below). The user owns it because aborting discards bytes and may end someone else's upload.
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| Resume (recommended) | the files are still on this machine, unchanged | only missing parts are sent; the group and its import continue |
-| Start over as a new group | a file changed, or the group has ended | files that already completed are not sent again (rFabric reuses stored bytes); the old group never imports |
-| Abort the session | nobody will finish it | cannot be undone: uploaded parts are discarded and its upload group ends without a dataset |
-| Leave it | unsure whose upload it is | the session ends `expired` by itself 7 days after it was opened (`expiresAt`) |
+| Resume (recommended) | the files are still on this machine, unchanged | a file sent in parts sends only its missing parts; a file sent in one request is sent again whole; the group and its import continue |
+| Start over as a new group | a file changed, or the group has ended | files that already completed are not sent again (rFabric reuses stored bytes); the old group never imports, and its files are deleted 7 days after it ended |
+| Abort the session | nobody will finish it | cannot be undone: uploaded parts are discarded and its upload group ends without a dataset; the group's files are deleted 7 days later |
+| Leave it | unsure whose upload it is | the session ends `expired` by itself 7 days after it was opened (`expiresAt`); a group that never completes is deleted with its files 7 days after it ends |
 
 ## Steps
 
@@ -68,7 +68,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 1. `introspect.whoami`: without `upload:operate` stop here (Problems). Nothing is measured or sent.
 2. List every regular file under the root, recursively. Skip directories and symbolic links. The relative path with `/` separators is the file's `fileName` (for example `data/chunk-000/file-000.parquet`).
 3. Say how many files you found. With more than a handful, present the "How to upload" decision now and wait. Then say that you read each file once to measure it; nothing is sent yet.
-4. Measure each file: its size in bytes and lowercase hex SHA-256. The rFabric agent calls `rfabric_upload` with only `path`; it returns `size` and `sha256`.
+4. Measure each file: its size in bytes, its lowercase hex SHA-256 and its CRC-32C (`rfabric-basics`, Bytes). The rFabric agent calls `rfabric_upload` with only `path`; it returns `size`, `sha256` and `crc32c`.
 5. Stop and report before any upload when a file is empty (0 bytes cannot be uploaded) or a relative path is longer than 512 characters or contains `\`, `:`, `%` or a `.` or `..` segment.
 6. Tell the user before the first change: number of files, total size, the largest file, the workspace, the dataset name, how many approvals to expect, and that the Dataset appears only after the last file is verified and the import has run.
 
@@ -78,8 +78,8 @@ Goal: upload ./pick-place-2026-03 (LeRobot v3) to workspace "bench" as dataset "
 Found: 42 files, 9.4 GB in total (largest: videos/.../file-000.mp4, 1.2 GB).
 
 Plan
-1. Upload the 42 files, one after another - me (I report each file; you approve 3 calls per file, about 130 in total)
-2. rFabric verifies every file against its checksum - automatic
+1. Upload the 42 files, one after another - me (I report each file; you approve 2 or 3 calls per file, about 110 in total)
+2. rFabric checks every file against its size and checksum - automatic
 3. rFabric imports the files into a Dataset - automatic, I follow it
 
 Changes: one upload group, one dataset import and one Dataset in workspace "bench". Nothing on this machine is modified.
@@ -98,11 +98,10 @@ Mint one `clientGroupId` for the directory (letters, digits, `_`, `-`; for examp
   "fileName": "data/chunk-000/file-000.parquet",
   "byteSize": 52428800,
   "sha256Hex": "<64 lowercase hex characters>",
+  "crc32c": "<base64 of the CRC-32C, for example rth90Q==>",
   "datasetFormat": "lerobot_v3",
   "clientGroupId": "agent-3f9c2a71d0e4b658",
   "expectedMemberCount": 42,
-  "partSizeBytes": 16777216,
-  "initialPartCount": 4,
   "provenanceEnvelope": { "capture": { "sourceMarkers": { "datasetId": "pick-place-2026-03" } } }
 }
 ```
@@ -110,26 +109,27 @@ Mint one `clientGroupId` for the directory (letters, digits, `_`, `-`; for examp
 - Send the same `clientGroupId`, `expectedMemberCount`, `datasetFormat`, `robotId` and `provenanceEnvelope` with every file. The first call creates the upload group, the others join it.
 - `expectedMemberCount` is the number of files. The group completes, and the import starts, when that many files completed.
 - The Dataset is named after `datasetId` under `capture.sourceMarkers` in `provenanceEnvelope`; without it the name is `upload-` plus the first 8 characters of `clientGroupId`. A project goes in the envelope's `projectId`.
-- `partSizeBytes`: 16777216 (16 MiB), at least 5 MiB. The file has `ceil(byteSize / partSizeBytes)` parts, at most 10000. Each part is one transfer, so for files of several hundred MB a larger part size (for example 64 MiB) means fewer calls; a failed part is then sent again whole.
-- `initialPartCount`: how many part URLs to return now (more than the file has is cut down to its part count). Ask for all of them unless the file has more than about 20 parts: every later signing call is one more change to approve.
-- The response is the object itself, without `data`: `sessionId`, `status` and `parts` (`partNumber`, `url`). The same holds for the parts, acknowledge and complete calls.
-- `status` `completed` with no parts: the workspace already stores these exact bytes. Send nothing, do not complete; count the file as done ("already stored").
+- rFabric chooses how the file is sent and returns it as `grant` (`rfabric-basics`, Bytes): on Amazon S3 or S3-compatible storage a file over 64 MiB goes in parts of at least 64 MiB, a smaller one in one request; on Google Cloud Storage every file goes in one request.
+- The response is the object itself, without `data`: `sessionId`, `uploadGroupId`, where the file is written (`objectUri`, `storageConnectionId`), `status` and `grant`. The same holds for the grant, acknowledge and complete calls.
+- `status` `completed` with `grant` null: the workspace already stores these exact bytes. Send nothing, do not complete; count the file as done ("already stored").
 
 Work file by file: open, send, complete, then the next file. A session without progress for 30 minutes is reported as stalled, so do not open sessions long before you send their bytes.
 
-### 3. Send the parts, acknowledge, complete
+### 3. Send the file, complete it
 
-For each file whose session is `inProgress`:
+For each file whose session is `inProgress`, follow its `grant`:
 
-1. **Send** part n: the bytes from offset `(n - 1) x partSizeBytes`, `partSizeBytes` long (the last part is the remainder), as the body of an HTTP PUT to the part's `url`, with no authorization header. Keep the `ETag` response header. The rFabric agent calls `rfabric_upload` with `path`, `url`, `offset` and `length`; it returns the `etag`.
-2. **More URLs**: `upload-sessions.parts` with `fromPartNumber` and `toPartNumber` (at most 1000 per call). A part URL expires after about an hour; sign it again the same way.
-3. **Acknowledge**: `upload-sessions.parts-acknowledge` with `parts` (`partNumber`, `etag`). Required: complete refuses a part that was not acknowledged. Acknowledge once after the file's last part; for a file of many parts also every 10 parts or so, because acknowledged parts are what a resume skips and what counts as progress.
-4. **Complete**: `upload-sessions.complete` with every part of the file, each once. It answers at once with an `operationId`; the session stays `inProgress` while rFabric assembles the file and checks its size and SHA-256.
-5. **Wait**: poll `upload-sessions.get` every 2 to 5 seconds until `status` is `completed`. Stop after 10 minutes plus 1 second per 16 MiB of the file and report.
+1. **Send**:
+   - `single`: the whole file in one request with the grant's `method`, `url` and every header of `headers`. The rFabric agent calls `rfabric_upload` with `path` and `url`.
+   - `multipart`: part n, the bytes from offset `(n - 1) x partSizeBytes`, `partSizeBytes` long (the last part is the remainder), as the body of an HTTP PUT to the part's `url`, with no authorization header. Keep the `ETag` response header. The rFabric agent calls `rfabric_upload` with `path`, `url`, `offset` and `length`; it returns the `etag`.
+2. **Fresh URLs**: grant URLs expire after about an hour. `upload-sessions.grant` returns a fresh grant for the same upload; parts already acknowledged stay.
+3. **Acknowledge** (`multipart` only): `upload-sessions.parts-acknowledge` with `parts` (`partNumber`, `etag`). Required: complete refuses a part that was not acknowledged. Acknowledge once after the file's last part; for a file of many parts also every 10 parts or so, because acknowledged parts are what a resume skips and what counts as progress.
+4. **Complete**: `upload-sessions.complete`, for `multipart` with every part of the file, each once, for `single` without parts. It answers at once with an `operationId`; the session stays `inProgress` while rFabric assembles the file and checks its size and CRC-32C.
+5. **Wait**: poll `upload-sessions.get` every 2 to 5 seconds until `status` is `completed`. Stop after 10 minutes and report.
 
 | Session `status` | Meaning | Do |
 | --- | --- | --- |
-| `inProgress` | parts still missing, or verification running after complete | continue or wait |
+| `inProgress` | bytes still missing, or the check running after complete | continue or wait |
 | `completed` | stored and verified | next file |
 | `aborted` | failed verification or was aborted; `abortReason` says which | Problems |
 | `expired` | not finished 7 days after it was opened | Problems |
@@ -148,7 +148,7 @@ After each file, one progress line: `Uploaded 7 of 42: videos/.../file-000.mp4 (
 | `complete` | every declared file is verified; the import has started |
 | `partial`, `failed` | a member was aborted, or expired and was not replaced; the group takes no more files and never imports |
 
-A `complete` group with `datasetImportId` null was uploaded in a format that is not imported: only `lerobot_v3` and `rfabric_native` are. The bytes are stored; ROS 2 bags and MCAP files go through `recording-conversion`.
+A `complete` group with `datasetImportId` null was uploaded in a format that is not imported: only `lerobot_v3` and `rfabric_native` are. ROS 2 bags and MCAP files go through `recording-conversion`; say so at once, because the files of a group nothing imports, converts or uses are deleted 7 days after the group ended. `folderDeletedAt` on the group is when they were deleted.
 
 ### 5. Follow the import to the Dataset
 
@@ -174,7 +174,7 @@ A failed step, a quarantined root or a rerun is handled in `dataset-import` (sec
 
 ## Resume an interrupted upload
 
-Nothing verified is sent again. A new agent session cannot reuse part URLs from an earlier one: sign them again.
+Nothing verified is sent again. A new agent session cannot reuse grant URLs from an earlier one: ask for a fresh grant.
 
 1. **Find the group**: the `clientGroupId` from the earlier progress lines. Without it, `upload-groups.list` with `workspaceId` and `status` `open`, then match `clientGroupId` or the name under `provenanceEnvelope`, and confirm with the user.
 2. **Read it**: `upload-groups.progress` for the group (`clientGroupId`, `expectedMemberCount`, `datasetFormat`, `robotId`, `provenanceEnvelope`) and its members (`sessionId`, `fileName`, `status`). Tell the user how many files are done and how many remain.
@@ -183,7 +183,7 @@ Nothing verified is sent again. A new agent session cannot reuse part URLs from 
 | Member | Do |
 | --- | --- |
 | `completed` | skip |
-| `inProgress` | `upload-sessions.get`. Measure the local file again: `byteSize` and `sha256Hex` must match. `acknowledgedParts` (part number to etag) are done; sign the others with `upload-sessions.parts`, send, acknowledge, then complete with all etags, old and new |
+| `inProgress` | `upload-sessions.get`. Measure the local file again: `byteSize`, `sha256Hex` and `crc32c` must match. `upload-sessions.grant` for a fresh grant. `multipart`: `acknowledgedParts` (part number to etag) are done; send the others, acknowledge, then complete with all etags, old and new. `single`: send the whole file again, then complete |
 | none yet | `upload-sessions.create` as in step 2, with the group's `clientGroupId`, `expectedMemberCount`, `datasetFormat`, `robotId` and `provenanceEnvelope` |
 | `aborted` after a failed verification, or `expired`, group still `open` | `upload-sessions.create` for the same `fileName` in the same group: the new session takes the path's place |
 
@@ -196,7 +196,7 @@ When a local file changed since its session was opened, or the group is `partial
 1. `workspaces-uploads.health`: `stalledSessionCount`, `sessionSuccessRate`, `processingBacklogCount` and `uploadToBrowsableLatencyP90Ms` for the workspace.
 2. `workspaces-uploads.stalled-sessions`: each with its `session`, `stalledSince` and `canResume`. `workspaces-uploads.list-sessions` with `status` `inProgress` lists every open session (`limit` up to 500, `offset`).
 3. Show the user a table: file, size, parts acknowledged of `partCount`, stalled since, robot (`robotId`) and upload group. A session with a `robotId` may be a robot's own upload that will resume when the robot is back online: `fleet-monitoring` shows whether it is.
-4. Let the user decide per session (Decisions). Before aborting say: it cannot be undone, the uploaded parts are discarded, and the session's upload group ends `failed` or `partial` and will never import.
+4. Let the user decide per session (Decisions). Before aborting say: it cannot be undone, the uploaded parts are discarded, and the session's upload group ends `failed` or `partial`, will never import, and its files are deleted 7 days later.
 5. `workspaces-uploads.sessions-abort` with `workspaceId` and `sessionId` (`upload:operate`). `upload-sessions.abort` does the same for a session of your own upload. A `completed` session cannot be aborted.
 6. Verify with `workspaces-uploads.get-sessions`: `status` `aborted`. Who did what is in `workspaces-uploads.audit` (`upload:audit`: roles `admin`, `owner`, `auditor`).
 
@@ -215,13 +215,16 @@ Refusals carry a general `code` (`FORBIDDEN`, `VALIDATION_ERROR`, `CONFLICT`); t
 | 409, `Upload group already contains its declared inventory` | more files than `expectedMemberCount` | count again; start over with a new `clientGroupId` |
 | 409, `Upload group` followed by `is complete`, `is partial`, `is failed` or `is sealed` | the group no longer takes files | start over with a new `clientGroupId` |
 | 409, `Upload group purpose, attribution and format must match every member` | `robotId` or `datasetFormat` differs from the first file | send the same values |
-| 409 on parts, acknowledge or complete, `only in-progress sessions accept new operations` | the session already ended | `upload-sessions.get`, act on its `status` |
+| 409, `Upload group members are written in another store; open the session again` | the workspace changed its data storage while this session opened | open the session again: every file of a group goes to the store of its first file |
+| `data_storage_unavailable` (409), `reason` in `details` | the workspace's data storage cannot be written now (`revoked`, `not_verified`, `read_only`, `degraded`, `region_mismatch`); nothing was uploaded | `storage-connection`: fix the connection, or set the workspace back to rFabric storage |
+| 409 on grant, acknowledge or complete, `only in-progress sessions accept new operations` | the session already ended | `upload-sessions.get`, act on its `status` |
+| 422 on acknowledge | the session's grant is `single`: it has no parts | complete it without parts |
 | 422 on complete, `part_not_acknowledged` or `etag_mismatch` in the message | a part was not acknowledged, or its etag differs | acknowledge the missing parts; send a mismatched part again |
 | 422 on complete, `Expected` a number of parts, or `missing or duplicating part` | the list does not name every part of the file once | send parts 1 to `partCount`, each once |
-| HTTP 403 from a part URL | the URL expired (about an hour) | `upload-sessions.parts` for that range |
-| `Not a transfer URL issued by rFabric in this session` | the URL comes from an earlier agent session | `upload-sessions.parts` again |
-| Session `aborted`, `abortReason` starts with `integrity_`; its Operation failed with code `upload_integrity_mismatch` | the stored bytes differ from the declared size or SHA-256: the file changed during upload or a part was corrupted | measure the file again; open a new session for the same `fileName` in the same group and send it again |
-| Session `aborted`, `abortReason` starts with `upload_complete_failed` | rFabric could not assemble the file | open a new session for the same `fileName` in the same group |
+| HTTP 403 from a grant URL | the URL expired (about an hour), or a header of the grant was not sent | `upload-sessions.grant`, then send with every header |
+| `Not a transfer URL issued by rFabric in this session` | the URL comes from an earlier agent session | `upload-sessions.grant` |
+| Session `aborted`, `abortReason` starts with `integrity_`; its Operation failed with code `upload_integrity_mismatch` | the stored bytes differ from the declared size or CRC-32C: the file changed during upload or a part was corrupted | measure the file again; open a new session for the same `fileName` in the same group and send it again |
+| Session `aborted`, `abortReason` starts with `upload_complete_failed` | rFabric could not assemble the file, or the store kept no checksum of it | open a new session for the same `fileName` in the same group |
 | Session `expired`, `abortReason` `session_idle_expired` | the file was not finished within 7 days | group still `open`: open a new session for the same `fileName` (Resume); group `partial` or `failed`: start over with a new `clientGroupId` |
 | Operation `failed` with code `dataset_import_failed`, or a run `failed` | the files arrived but are not a valid dataset | tell the user the run's `failureReason`; fix the directory and upload again, or continue in `dataset-import` |
 
@@ -254,7 +257,7 @@ Who: you, with the rfabric CLI installed and signed in (rfabric auth login) and 
 2. If it stops with exit code 3 (network interrupted), run the same command with --resume added.
 
 It creates: one upload group, its dataset import and one Dataset in workspace "bench", attributed to robot <robot name>. Nothing on this machine is modified.
-To stop it: Ctrl+C. Nothing is imported until every file is verified; unfinished sessions end by themselves 7 days after they were opened.
+To stop it: Ctrl+C. Nothing is imported until every file is verified; unfinished sessions end by themselves 7 days after they were opened. Uploaded files that nothing imports, converts or uses are deleted 7 days after their upload group ends.
 
 Bring back: the uploadGroupId and datasetIds it prints, or the exact error text.
 Then I: check the upload group and the import, rename the Dataset to "pick-place-2026-03", and report.

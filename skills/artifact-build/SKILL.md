@@ -165,7 +165,7 @@ Bring back: tell me when both files exist.
 Then I: measure both, check the manifest against the image digest, and open the build.
 ```
 
-Then measure each file's size in bytes and SHA-256 (the rFabric agent: `rfabric_upload` with only `path`). The SHA-256 of the image manifest file must equal the image digest; when it differs, the file is not the registry's manifest: repeat action 1.
+Then measure each file's size in bytes and SHA-256, and the CRC-32C of weights.tar (`rfabric-basics`, Bytes; the rFabric agent: `rfabric_upload` with only `path`). The SHA-256 of the image manifest file must equal the image digest; when it differs, the file is not the registry's manifest: repeat action 1.
 
 ### B. Open the build
 
@@ -183,7 +183,7 @@ Then measure each file's size in bytes and SHA-256 (the rFabric agent: `rfabric_
     "payloadClass": "model_release",
     "layers": [
       { "role": "inference_server", "digest": "<64 hex of the image digest>", "size": 1234, "repository": "ghcr.io/acme/pick-place" },
-      { "role": "weights", "digest": "<64 hex of weights.tar>", "size": 987654321 }
+      { "role": "weights", "digest": "<64 hex of weights.tar>", "size": 987654321, "crc32c": "<base64 CRC-32C of weights.tar>" }
     ],
     "targetAssumptions": { "architecture": "arm64" },
     "fullArtifactDigest": "<64 hex>"
@@ -194,7 +194,7 @@ Then measure each file's size in bytes and SHA-256 (the rFabric agent: `rfabric_
 ```
 
 - `inference_server`: `digest` and `size` are those of the image manifest file. `repository` is the registry path without tag or digest; only this role takes it.
-- `weights`: `digest` and `size` of the weights tar. Robots refuse a tar with folder entries, links, or paths that are absolute or start with `./`. It takes no `path`.
+- `weights`: `digest`, `size` and `crc32c` of the weights tar. Every layer without a `repository` declares its `crc32c`; one without it is refused with 422 `VALIDATION_ERROR` (`field` in `details`: `manifest.layers.<i>.crc32c`). Robots refuse a tar with folder entries, links, or paths that are absolute or start with `./`. It takes no `path`.
 - `fullArtifactDigest`: the SHA-256 of one line `<role>:<digest>:<size>` per layer, in manifest order, each ending in a newline. Write those lines to a file and measure it.
 - `name` and `version`: the model's name, and `<model version>-<first 12 hex of fullArtifactDigest>`. They are unique together in the workspace, and a name within two characters of another artifact name is refused.
 - `targetAssumptions.minimumRfabricdVersion` (optional): robots reporting a lower or unknown `rfabricd` version cannot receive the Artifact.
@@ -205,24 +205,26 @@ The response holds `build` (`status` `active`, `expiresAt`) and `artifact` (`sta
 ### C. Upload the layers the build lacks
 
 1. `artifact-builds.get`: `layers` maps each role to `uploaded`. Skip the uploaded ones. The `inference_server` layer, which names a `repository`, always reads `uploaded`: its image stays in the registry and is read there by digest, so only the weights tar moves.
-2. Per missing layer, `artifact-builds.layers-upload` (path `id`, `role`). The grant is issued for the size and SHA-256 the manifest declares.
+2. Per missing layer, `artifact-builds.layers-upload` (path `id`, `role`). The grant is issued for the size, SHA-256 and CRC-32C the manifest declares: one request up to 5 GiB, in parts above.
    - `kind` `single`: send the whole file to `url` with `method` and `headers`.
    - `kind` `multipart`: send part n (from byte (n-1) x `partSizeBytes`, the last part shorter) to its `url` in `parts`, keep each `etag`, then `artifact-builds.layers-upload-complete` with `uploadId` and every `{"partNumber", "etag"}`.
 3. Call `artifact-builds.layers-upload` again to get fresh URLs after an interruption.
+
+The stored layers go to the workspace's data storage; `artifact-builds.files` lists them, and `artifacts.files` lists the Artifact's layers with every Artifact that references each one (`referencedBy`).
 
 Tell the user each layer's size before sending and report each layer as it completes.
 
 ### D. Finalize and wait
 
-`artifact-builds.finalize` checks that every layer is stored with the manifest's size and returns the Artifact in `validating`; the build becomes `finalized`. Validation then reads every layer to verify its digest, as a background Operation (`operations.list` with `resourceType` `artifactBuild` and `resourceId` the build id).
+`artifact-builds.finalize` checks that every layer is stored with the manifest's size and returns the Artifact in `validating`; the build becomes `finalized`. Validation then checks every uploaded layer's size and the checksums its store computed against the manifest and moves it to the workspace's artifact layers, as a background Operation (`operations.list` with `resourceType` `artifactBuild` and `resourceId` the build id).
 
-`artifact-builds.wait` with `timeoutMs` returns the Artifact once it is `ready`, `failed` or `revoked`. A 409 `artifact_not_settled` means still validating: call it again. Large weights take longer to read; report at each call that it is still validating. Then step 3.
+`artifact-builds.wait` with `timeoutMs` returns the Artifact once it is `ready`, `failed` or `revoked`. A 409 `artifact_not_settled` means still validating: call it again; report at each call that it is still validating. Then step 3.
 
 ## After the build
 
 | Goal | Call | What the user must know |
 | --- | --- | --- |
-| Promote to another workspace of the organization (a copy) | `promotions.artifacts-promote` with `targetWorkspaceId`, optional `disclosureLevel` | the copy is named `<name>-promoted`; the user needs access to both workspaces. A promotion gate of the source workspace or its organization can refuse it until its proof exists: `policy-automation` |
+| Promote to another workspace of the organization (a copy) | `promotions.artifacts-promote` with `targetWorkspaceId`, optional `disclosureLevel` | the copy is named `<name>-promoted`; its stored layers are copied into the target workspace's data storage before the copy is created; the user needs access to both workspaces. A promotion gate of the source workspace or its organization can refuse it until its proof exists: `policy-automation` |
 | Withdraw | `artifacts.revoke` with `reason` | cannot be undone. New rollouts refuse it. Robots already running it keep running it: list them with `deployments.list` filtered by `artifactId` and `models.impact`, then roll back with `deployment-rollout` |
 | Record a correction | `artifacts.create-corrections` with `correction`, `reason`; read with `artifacts.list-corrections` | an append-only note beside the frozen Artifact |
 | Remove an unfinished one | `artifacts.delete` | refused once the Artifact is `ready` or `revoked` |
@@ -242,11 +244,13 @@ Tell the user each layer's size before sending and report each layer as it compl
 | 422 `upload_incomplete` | storage refused the parts (`details` hold `reason`: `InvalidPart`, `InvalidPartOrder`, `NoSuchUpload`, `EntityTooSmall`) | request the upload again and resend the parts |
 | 409 on upload or finalize, "has expired" or "is 'expired'" | the build passed `expiresAt` | delete the unfinished Artifact, then open a build with a new `idempotencyKey` |
 | 422 on finalize with `offendingLayers` in `details` | a layer is missing or has another size than declared | upload that layer again; when the file itself changed, open a build with the right digest and size |
-| Artifact `failed` (the CLI: "is failed: ...") | `validationResult.failureReason` names the layer: digest mismatch, size, missing: the bytes stored are not the ones declared | delete the failed Artifact (`artifacts.delete`), then register again. Through operations: measure the files again first |
+| Artifact `failed` (the CLI: "is failed: ...") | `validationResult.failureReason` names the layer: digest mismatch, size, missing, or stored without a checksum: the bytes stored are not the ones declared, or the store kept no checksum to check them by | delete the failed Artifact (`artifacts.delete`), then register again. Through operations: measure the files again first |
 | 409 `artifact_not_settled` | validation still runs | call `artifact-builds.wait` again |
 | `subject_not_runnable` when a simulation suite is preflighted or launched | the Artifact has no `inference_server` layer with a `repository` | build one that names the image |
 | `container_registry_not_connected`, `image_access_denied`, `image_not_found` or `image_platform_mismatch` when a simulation suite is preflighted or launched | the pool cannot pull the image: private registry not connected, wrong reference, or built for another platform | `compute-setup`; or push to a registry the pool reaches; or rebuild for the pool's platform |
 | 409 `artifact_model_not_approved` on a variant or rollout | the Artifact's model is not `approved` or `deployed` | `model-release` |
+| 409 `CONFLICT` on `promotions.artifacts-promote`, `reason` `artifact_layer_copy_failed` in `details` | a stored layer could not be copied into the target workspace's data storage (`role` and `copy` in `details`); no Artifact was created | promote again; when `copy` is `source_missing` or `source_mismatch`, the source layer is gone or changed: build the Artifact again |
+| `artifact_bundle_not_visible` (409) on `promotions.artifacts-promote` | the Artifact's bundle lies in a storage connection the target workspace does not see (`storageConnectionId` in `details`); nothing was copied | share that storage connection with the target workspace (`storage-connection`), then promote again |
 | 403 on `promotions.artifacts-promote` | no access to one workspace, no promotion agreement, or "Promotion blocked by policy" with the gate's name and the missing proof | the message names what is missing; for a gate, supply the proof it names (the Model's approval: `model-release`; a passing evaluation: `simulation-suite` or `evaluation-job`); `policy-automation` reads and changes the gate |
 | 409 on `artifact-channels.publish` | the release is `incomplete` (read `coverageGaps`), or in another workspace | attach the missing variants (step 4) |
 | 422 on `artifact-releases.resolve-variant` with `matches` in `details` | more than one variant fits the robot | make the selectors distinct |

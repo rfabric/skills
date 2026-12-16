@@ -47,7 +47,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| `copy` (recommended) | rFabric should keep working whatever happens to the bucket | every object is copied into workspace storage and checked; takes time and adds to the workspace's stored bytes; the Dataset no longer depends on the bucket; the source is not modified |
+| `copy` (recommended) | rFabric should keep working whatever happens to the bucket | every object is copied into the workspace's data storage (the Dataset's own folder) and checked; takes time and adds to the workspace's stored bytes; the Dataset no longer depends on the bucket; the source is not modified |
 | `link` | the data must stay in the user's bucket (residency, size) | nothing is copied and no workspace storage is used; rFabric reads the bucket each time an episode is played, exported or trained on; when the connection is revoked, fails verification or turns `degraded`, those reads are refused until it is healthy again; objects changed or deleted in the bucket break the Dataset |
 
 **Media processing** (`processingMode`). Can be added later per Dataset (Video renditions, below).
@@ -148,7 +148,7 @@ Final report: one row per root with Dataset id, Episodes, size, mode and status;
 
 For a Dataset imported without media processing, or with broken playback:
 
-- `datasets.generate-derived-assets` with `assetTypes` `["hls_stream"]` queues renditions for every video stream of the Dataset. It returns `derivedAssetIds`; follow them with `derived-assets.list` until `ready`.
+- `datasets.generate-derived-assets` with `assetTypes` `["hls_stream"]` queues renditions for every video stream of the Dataset; rFabric renders them into the workspace's data storage. It returns `derivedAssetIds`; follow them with `derived-assets.list` until `ready`. An asset `failed` with `error` starting `source_too_large:` has a source video too large for rFabric to render; that stream plays from its source.
 - `datasets.playback-health` (optional `windowHours`) counts playback starts, stalls, errors and missing renditions, and lists `affectedStreams`. `datasets.playback-health-reprocess` with up to 100 of those `streamIds` rebuilds their renditions.
 
 ## Rerun

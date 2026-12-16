@@ -257,6 +257,7 @@ An Environment is a tier a rollout advances through: a fleet receives an Artifac
 | 409 `artifact_model_not_approved` | the Artifact's Model is not `approved` or `deployed` | `model-release` |
 | 409, `reason` `deployment_overlap` | robots are in another unfinished deployment of the same payload class; `blockingDeploymentIds` and `conflicts` name them | finish, cancel or roll back that deployment, or exclude those robots |
 | 409, `reason` `unresolvable_robots` | some robots cannot take the Artifact; `unresolvables` lists each with a reason | fix the cause, or pass them in `excludeRobotIds` and tell the user who is left out |
+| A robot target `failed`, `meta.lastError` "has neither a bundle object nor a weights layer to install" | the Artifact gives a robot nothing to install: it has no bundle object and no `weights` layer | deploy an Artifact with a `weights` layer (`artifact-build`) |
 | Unresolvable: "rfabricd version ... below minimum" or "unknown" | the robot's `rfabricd` is older than the Artifact needs, or never reported its version | at the robot: `sudo apt-get upgrade` or `sudo dnf upgrade`, then dry run again |
 | 422, `reason` `zero_robots`, `fleet_not_found`, `site_not_found`, `robot_not_found`, `workspace_mismatch`, `empty_robot_set` | the target resolves to no robot, does not exist, or is in another workspace | correct the target |
 | 422 on the `rolloutPolicy` | stages missing, not increasing, or not ending at 100 | fix the stages |

@@ -56,16 +56,17 @@ Where the weights come from:
 | Option | Choose when | Consequence |
 | --- | --- | --- |
 | Promote a checkpoint (recommended) | the weights come from a training run recorded on rFabric | the model keeps lineage to the run, its datasets and the checkpoint's content hash; `candidate` at once |
-| Import from Hugging Face | a base model, or weights published there | pinned to one commit; files are copied and hashed in the background |
-| Import from a storage connection | the weights sit in a connected bucket folder | copied into rFabric storage; the bucket is not changed |
-| Import local files | the weights are on the user's machine | the files are uploaded first, then imported |
+| Import from Hugging Face | a base model, or weights published there | pinned to one commit; files are copied into the workspace's data storage and hashed in the background |
+| Import from a storage connection, `materializationMode` `copy` (default) | the weights sit in a connected bucket folder and the model should not depend on it | copied into the workspace's data storage; the bucket is not changed |
+| Import from a storage connection, `materializationMode` `link` | the weights must stay in the user's bucket | hashed where they are, nothing copied; the Model reads them from the bucket (`objectUri` the folder, `storageConnectionId` the connection), so a changed or deleted file, or a connection that stops working, breaks the Model |
+| Import local files | the weights are on the user's machine | the files are uploaded first, then imported; uploaded files that nothing imports are deleted 7 days after their upload group ends |
 
 ## Steps
 
 ### 1. Find the starting point
 
 - Checkpoint: `checkpoints.list` (filter by the training run), then `checkpoints.get`. `promotedModelId` set means it is already a model: read that model instead of promoting again. `checkpoints.diff` compares the recorded metrics of two checkpoints.
-- Import: `models.import-inspect` with `workspaceId` and `source` (`huggingface` with `repository` and optional `revision`; `storageConnection` with `storageConnectionId` and `path`; `upload` with `uploadGroupId`). It changes nothing. Tell the user `totalBytes`, `weightFiles`, `license`, `architecture`, and `duplicateOfModelId` when set (a model of the workspace already holds identical weights).
+- Import: `models.import-inspect` with `workspaceId` and `source` (`huggingface` with `repository` and optional `revision`; `storageConnection` with `storageConnectionId`, `path` and `materializationMode`; `upload` with `uploadGroupId`). It changes nothing. Tell the user `totalBytes`, `weightFiles`, `license`, `architecture`, and `duplicateOfModelId` when set (a model of the workspace already holds identical weights).
 - To evaluate a checkpoint before it is a model, `checkpoints.designate-evaluation-subject` (empty body) lets evaluations target it. A pass there does not move any Model.
 
 ### 2. Promote or import
@@ -74,7 +75,7 @@ Where the weights come from:
 
 **Import**: `models.import` with `workspaceId`, `source`, `name`, `version`, `isBaseModel` and `robotModels` (the robot models the policy drives; empty for a base model). For Hugging Face pass `repository`, `revision` and the `commit` that inspect resolved. The response is a `candidate` Model whose `operationId` names the copy: follow it with `operations.get`. Tell the user the size first. Until the copy succeeds (`weightVerifiedAt` set) the model cannot be evaluated, approved or packaged.
 
-Local files: upload them as one upload group with `upload-sessions.create` per file (`purpose` `model`, `datasetFormat` null, the same `clientGroupId` for every file; byte mechanics as in `dataset-upload`). `upload-sessions.get` returns the `uploadGroupId`: import with `source` `upload` and that id. `rfabric model import --upload <dir>` does both in one command (The rfabric CLI): prefer it for many files. With a shell, run it yourself after the user approves; without one, hand it over as a "Your turn" block.
+Local files: upload them as one upload group with `upload-sessions.create` per file (`purpose` `model`, `datasetFormat` null, the same `clientGroupId` for every file, each file's `byteSize`, `sha256Hex` and `crc32c`; byte mechanics as in `dataset-upload`). The import moves the files from the group into the Model's folder; uploaded files that nothing imports are deleted 7 days after their upload group ends. `upload-sessions.get` returns the `uploadGroupId`: import with `source` `upload` and that id. `rfabric model import --upload <dir>` does both in one command (The rfabric CLI): prefer it for many files. With a shell, run it yourself after the user approves; without one, hand it over as a "Your turn" block.
 
 Done when: `models.get` shows `status` `candidate`, and for an import `weightVerifiedAt` is set.
 
@@ -196,7 +197,7 @@ Only when the user asks to change what approval requires. A change affects every
 | 422 `huggingface_credential_required` | the repository is gated or private and no credential reaches it | `model-vendor-credential`, then inspect again |
 | 404 `import_source_not_found`, 422 `import_source_has_no_weights`, 422 `upload_group_not_model` | the repository, revision or folder does not exist; it holds no weight file; the upload group is not a model upload | fix the source, inspect again |
 | 502 `huggingface_unreachable` | Hugging Face did not answer | retry later with the same body |
-| The import Operation is `failed` | its `error` `code`: `source_object_missing`, `credential_rejected`, `source_digest_mismatch`, `upload_group_failed`, `model_import_incomplete` | fix the cause the message names, then import again under a new version; archive the failed candidate |
+| The import Operation is `failed` | its `error` `code`: `source_object_missing`, `credential_rejected`, `source_digest_mismatch`, `upload_group_failed`, `upload_move_failed`, `model_import_incomplete` | fix the cause the message names, then import again under a new version; archive the failed candidate |
 | 409 `model_weights_not_ready` | the import is still copying (`details` hold `operationId`) | follow that Operation, then repeat |
 | 403 on approve | the user lacks `model:approve`, is not a person, or the organization's rule refuses them (`reason` `gate_policy` in `details`; the message says which: the approver must differ from the person who promoted the model) | another eligible person approves (block in step 6); do not look for another route |
 | 409, `reason` `missing_evidence` | the model has no passing evaluation of its own | step 3 |
@@ -227,7 +228,7 @@ Only when the user asks to change what approval requires. A change affects every
 | --- | --- |
 | Promote a checkpoint | `rfabric checkpoint promote <checkpoint-id> --name <name> [--version <label>]` |
 | Inspect an import source | `rfabric model import inspect --from-hf <owner/name> [--revision <rev>]` |
-| Import | `rfabric model import --from-hf <owner/name> --name <name> --version <label> --robot-model <model> --wait`; `--storage-connection <id> --path <folder>`; `--upload <dir>` for local files; `--base-model` for a base model |
+| Import | `rfabric model import --from-hf <owner/name> --name <name> --version <label> --robot-model <model> --wait`; `--storage-connection <id> --path <folder> [--materialization-mode copy\|link]`; `--upload <dir>` for local files; `--base-model` for a base model |
 | Names, versions, evidence | `rfabric model names`, `rfabric model versions <model-id>`, `rfabric model evaluations <model-id> [--against <model-id>]` |
 | Approve | `rfabric model approve <model-id> --reason "<text>"` |
 | Deprecate, archive | `rfabric model deprecate <model-id> --reason "<text>"`, `rfabric model archive <model-id>` |
