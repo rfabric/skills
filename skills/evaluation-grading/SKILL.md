@@ -245,6 +245,8 @@ Then read the run in the response:
 | `completed` or `failed` | the verdict is final, the run left the queue and counts in the job's report |
 | `awaiting_review` | the verdict is recorded; the run needs more independent verdicts, or the graders disagreed and it waits for adjudication (read step 6 again) |
 
+**Unsure.** A `confidence` of 0.5 or less requires at least two independent grader verdicts on an ordinary run. The first grade is saved, its grader's claim is released and another grader continues in the same queue. Never submit the first grade again. Larger protocol requirements still apply. Calibration and adjudication are final.
+
 **Adjudication.** When `needsAdjudication` is `true` the next verdict is binding and ends the run. It is the same call, but needs `evaluationReview:adjudicate`, and the adjudicator must not be one of the run's graders. All verdicts stay on record: `evaluation-runs.verdicts`.
 
 Done when `evaluation-runs.queue-stats` shows the queue the user worked on empty, or you reported how many runs remain and who can grade them.

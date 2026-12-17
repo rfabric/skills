@@ -57,7 +57,7 @@ Existing definitions: `definition-directories.export` with `workspaceId` and `ev
 
 ### 2. Check it
 
-`definition-directories.create` with `action` `preview` and `expand` true (body in `ci-integration`, step 3). Each entry lists the entities it becomes, each with every default written out: show the user the protocol's run count and gates, the scenario's limits and the suite. `rfabric check --expand` prints the same with the number of cases.
+`definition-directories.create` with `action` `preview` and `expand` true (body in `ci-integration`, step 3). Each entry lists the entities it becomes, each with every default written out: show the user the protocol's run count and gates, the scenario's limits and the suite. `rfabric check --expand` prints the same with the number of cases. For a Wilson rate gate, check feasibility against that candidate case count before spending compute (`evaluation-definitions`, step 5).
 
 ### 3. Test-run before merging
 
@@ -125,4 +125,4 @@ The problem codes of rfabric.yaml are in `ci-integration` (its rfabric.yaml page
 | Bring the workspace's evaluation into Git | `rfabric init --from-workspace [--evaluation <protocol slug>]` |
 | Check, with every default | `rfabric check --expand` |
 | Run it from the working tree | `rfabric run evaluation <name> [--wait]`; results unproven |
-| Test-run one protocol draft of the registry | `rfabric eval test-run --protocol <slug or id> --subject-type <type> --subject <id> [--sim-suite <id> --cell <id>]` |
+| Test-run a registry draft rather than the file | For one representative case or exact case keys use the draft commands in [SKILL.md](SKILL.md), not extra keys in rfabric.yaml |

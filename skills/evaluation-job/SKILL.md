@@ -1,16 +1,16 @@
 ---
 name: evaluation-job
 description: >-
-  A verdict (pass, fail or inconclusive) on a checkpoint, model or artifact from an EvaluationJob, with its report, exports and comparisons. Use when asked to evaluate or benchmark a model, preflight or launch an evaluation on a real robot, served remotely or by hand, or as replay, estimate its cost, follow its progress, read or export the report (HTML, JSON, JUnit, CSV), find why runs failed, compare a candidate with a baseline, reproduce a run, schedule recurring evaluations, or cancel one. Not for simulation launches (`simulation-suite`) or grading runs (`evaluation-grading`).
+  Find an evaluation job or get a verdict on a checkpoint, model or artifact. Use to search by subject or protocol, preflight, estimate and launch a real-robot evaluation (served remotely or by hand) or replay, follow progress, read or export the report (HTML, JSON, JUnit, CSV), diagnose failures, compare with a baseline, reproduce a run, schedule evaluations or cancel one. For simulation launches use `simulation-suite`; for grading use `evaluation-grading`.
 ---
 
 # Evaluation job
 
-The user ends up with a verdict on one subject, backed by a report they can read, export and compare.
+The user ends up with a verdict on one subject and the report behind it. A test-run verdict is diagnostic only.
 
 | Entity | Id | What it is |
 | --- | --- | --- |
-| EvaluationJob | `evj_...` | one evaluation of one subject (a Checkpoint, Model or Artifact) under one published EvaluationProtocol version |
+| EvaluationJob | `evj_...` | one evaluation of a Checkpoint, Model or Artifact under one EvaluationProtocol version |
 | EvaluationRun | `evr_...` | one rollout of the job, with its events, evidence and score |
 | EvaluationReport | `evrp_...` | the gated scorecard, built when the job turns terminal |
 | EvaluationComparison | `evcm_...` | candidate jobs against a baseline job on one metric |
@@ -30,9 +30,9 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 6 | Diagnose failures | agent | `evaluation-jobs.failure-breakdown`, `evaluation-jobs.failure-clusters`, `evaluation-jobs.diagnostics`, `evaluation-jobs.operations`, `evaluation-runs.list`, `evaluation-runs.metric-results`, `evaluation-runs.failures` | none |
 | 7 | Export and re-score | agent | `evaluation-jobs.report-export`, `evaluation-reports.junit`, `evaluation-reports.reevaluate` | none |
 | 8 | Compare | agent | `evaluation-comparisons.create` | none |
-| 9 | Reproduce a run | agent | `evaluation-jobs.reproduce` | a one-run job |
+| 9 | Reproduce a run | agent | `evaluation-jobs.reproduce` outside simulation; `simulation-suite` for simulation | a new job |
 
-Recurring evaluations and cancelling are sections of their own, below.
+**Existing job?** Use `evaluation-jobs.get` by id, or `evaluation-jobs.list` with `workspaceId` and `search`. It matches a case-insensitive substring before counting and paging: job id, visible protocol name, or visible subject id, name or version (for checkpoints, training run name, experiment name or step). Hidden subjects never match by identity. Narrow by `protocolId`, `simSuiteId`, `status` or `conclusion`. Test runs are excluded by default; `testRun: true` lists **only** test runs. Continue at step 4 or 5 rather than launching again.
 
 ## Before you start
 
@@ -84,7 +84,7 @@ Recurring evaluations and cancelling are sections of their own, below.
 - `evaluation-jobs.preflight` takes the body of step 3, changes nothing and returns `ok` and `blockers`, each with `code` and `message`. Fix every blocker before launching (Problems). It does not check container images; the launch does.
 - `evaluation-jobs.cost-estimate` with `protocolId` (and `requestedRuns`, `baselineRuns`) returns `robotTimeS`, `workerTimeS`, `storageBytesEstimate` and `perRunTimeoutS`. It is an upper bound: runs x the per-run timeout. The times are `null` when the protocol has no `timeoutS`: say that no bound is known.
 
-Then state the plan: runs, where, the time bound in hours (replay), and who must act: the person at the robot by name, and the graders.
+For a Wilson rate gate, check feasibility at the proposed candidate count (`evaluation-definitions`, step 5). Then state the plan: runs, where, the time bound in hours (replay), and who must act: the person at the robot by name, and the graders.
 
 ### 3. Launch
 
@@ -139,7 +139,7 @@ Poll `evaluation-jobs.progress` (every 30 seconds is enough) and report changes:
 
 ### 5. Read the verdict
 
-When the job is terminal its `reportId` is set. `evaluation-jobs.report` returns the report. Tell the user, in this order:
+When the job is terminal its `reportId` is set. Read `evaluation-jobs.report`. Check `testRun` first: a draft test or simulation launched with `caseKeys` is diagnostic **even if every case ran**. Label the verdict as such: it cannot satisfy a gate, approve a model or deployment, become a standing baseline or count as release evidence. Then report:
 
 | Field | Meaning |
 | --- | --- |
@@ -151,16 +151,15 @@ When the job is terminal its `reportId` is set. `evaluation-jobs.report` returns
 | `operationalClassification` | `complete_pass`, `behavioral_failure`, `inconclusive`, `infrastructure_failure` or `cancelled` |
 | `baselinePrimaryResult`, `baselineRunCounts` | the human baseline runs, reported apart |
 
-- `inconclusive` means the evidence does not decide: a gate's interval straddles its threshold, or the job was cancelled (`RUN_CANCELLED`). It is treated as not passed everywhere. The fix is more runs, not a retry of the same count.
+- `inconclusive` is not a pass. Check the reason before suggesting more runs: a cancellation (`RUN_CANCELLED`) needs a different response from an interval that straddles a threshold. For a Wilson rate gate, size a new run count (`evaluation-definitions`, step 5).
 - Runs that broke for infrastructure reasons (`outcome` `system_error` or `invalid`) are left out of every number. The runs a report version counted: `evaluation-runs.list` with its `reportId`.
 - Under a `restricted` protocol a reader without `evaluationDefinition:publish` gets only the conclusion fields.
 - Under a protocol whose `reviewPolicy` is `blind`, job and run reads can return the subject fields as `null`. Keep the job id and the subject from the launch, and find jobs and runs by `protocolId` or `jobId`, not by `subjectType` or `subjectId`.
 
-Say what a pass changed, because it happens without another call:
+For a non-test job with `workflowExecutionId`, check `proven` via `workflow-executions.get`: an unproven execution cannot supply release or model approval evidence or a standing baseline. Say what an eligible pass changed:
 
 - Model or artifact subject: an eligible passing report moves the subject's model from `candidate` to `evaluated`. Approval is a separate decision: `model-release`.
 - `deployment_acceptance` protocol: the pending Deployments of the evaluated Artifact (or of the Artifacts of the evaluated Model) are approved, when the person who launched the job held `deployment:approve` at launch. The rollout's start gate asks for this passing report: `deployment-rollout`. A report that does not pass approves nothing.
-- A test-run report (`testRun` `true`) changes no release state and never counts as evidence. If the job read has `workflowExecutionId`, use `workflow-executions.get` to check `proven`: an unproven execution cannot supply release or model approval evidence or a standing baseline.
 
 ### 6. Diagnose failures
 
@@ -179,9 +178,7 @@ Say what a pass changed, because it happens without another call:
 
 `groupBy` and `splitBy` of `evaluation-jobs.stage-success` and `evaluation-jobs.violin-data` take run dimensions: `policy_version`, `subject_version`, `embodiment`, `robot_id`, `terminal_state`, `held_out` (the held-out conditions joined by `+`, else `nominal`), `baseline_side` (`baseline` or `candidate`), `cell_id`, `scenario_id`, or a key of the run's condition (a sampled scenario variable, else a randomization axis). A group's runs: `evaluation-runs.list` with `jobId` and `dimension` its `groupKey`, for example `{"baseline_side": "candidate", "lighting": "low"}`.
 
-Give the user the two or three conditions that explain most failures, with a run to look at for each, not the raw tables.
-
-Runs that do not move:
+Give the user the two or three conditions that explain most failures, with a run to look at for each. To investigate a simulation case without replacing a result, use step 9 instead of a forced retry.
 
 - **Past their timeout**: rFabric closes a run that is past the protocol's `timeoutS` without a final report as `timeout`. To do it now for one job: `evaluation-jobs.create-stuck-sweep-item` (returns `examined`, `closed`); for every job of a workspace: `evaluation-jobs.create-stuck-sweep` with `workspaceId`. A closed run is final: a late result is refused.
 - **Repeat a run that compute executed** (replay or simulation, never a by-hand run): `evaluation-runs.retry` replaces a finished run with a fresh one in the same slot, under the same condition. The old run stays readable and links to its replacement; a completed job reopens and its report is rebuilt.
@@ -213,7 +210,8 @@ Evidence does not stay forever: `evaluation-retention.list-budgets` shows, in da
 
 ### 9. Reproduce a run
 
-`evaluation-jobs.reproduce` (the job id in `pathParameters`, `{"runId": "evr_..."}` as body) launches a new one-run job with the same protocol version, subject and seed, and returns the `job` and the `reproductionTuple`. Use it for a suspicious or failed run. A by-hand run reproduces by hand, and a replay run replays its own episode. Under a blind protocol a caller without an elevated role reads the `reproductionTuple` with the subject fields (`subjectType`, `subjectId`, `subjectVersion`, `sourceJobId`) null. The seed reproduces the conditions, not the exact motion of a physical robot. A simulation run is refused (`simulation_requires_suite`): launch its suite again in `simulation-suite`, with what the report's `reproductionCommand` names.
+- **Simulation:** `evaluation-jobs.reproduce` is refused (`simulation_requires_suite`). For a published suite, take the failed runs' exact `caseKey` values from `evaluation-runs.get`, once per case across both sides. Preflight and launch with `caseKeys` (`simulation-suite`, step 6) for a separate diagnostic job. A non-test report's `reproductionCommand` repeats the suite launch, not just the failed cases. For a draft use `evaluation-definitions`, step 6.
+- **Other modes:** `evaluation-jobs.reproduce` (job id in `pathParameters`, `{"runId": "evr_..."}` as body) launches a new one-run job with the same protocol version, subject and seed, and returns the `job` and `reproductionTuple`. A by-hand run reproduces by hand; a replay run replays its own episode. Under a blind protocol a caller without an elevated role reads `subjectType`, `subjectId`, `subjectVersion` and `sourceJobId` as null in the tuple. The seed reproduces the conditions, not the exact motion of a physical robot.
 
 ## Recurring evaluations
 
@@ -282,6 +280,7 @@ Evidence does not stay forever: `evaluation-retention.list-budgets` shows, in da
 
 | Step | CLI |
 | --- | --- |
+| Find jobs | `rfabric evaluation-job ls --workspace <id-or-slug> --search <text>`; add `-f testRun=true` for test runs only |
 | Preflight | `rfabric eval run --protocol <id or slug> --subject-type <type> --subject <id> --preflight` |
 | Cost estimate | `rfabric evaluation-job cost-estimate --protocol <protocol-id> [--runs <n>]` |
 | Launch | `rfabric eval run --protocol <id or slug> --subject-type <type> --subject <id> [--execution manual] [--target-type robot\|fleet --target <id> [--inference-pool inference-cpu\|inference-gpu]] [--episodes-version <dsv-id>] [--runs <n>] [--wait]` |

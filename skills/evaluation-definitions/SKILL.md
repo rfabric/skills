@@ -1,7 +1,7 @@
 ---
 name: evaluation-definitions
 description: >-
-  Published, immutable evaluation definitions (metrics, criteria, a scenario and a protocol) that fix what an evaluation measures and what passes. Use when asked to create, clone, edit, version, publish or deprecate an evaluation metric, criteria, scenario or protocol, write or test a grading expression (CEL), set run counts or acceptance gates, write an evaluation entry of rfabric.yaml (check, test run, export), test-run a draft, share a definition with the organization, or set a standing baseline. Not for simulation scenarios and suites (`simulation-suite`) or launching an evaluation (`evaluation-job`).
+  Define what an evaluation measures and check whether its run count can clear a gate. Use to author, clone, version, publish or deprecate metrics, criteria, scenarios and protocols, test grading expressions (CEL), plan sample sizes, write or check rfabric.yaml evaluations, test-run a draft on representative or selected cases, share definitions or set a standing baseline. For simulation scenarios and suites use `simulation-suite`; for published evaluations use `evaluation-job`.
 ---
 
 # Evaluation definitions
@@ -123,7 +123,7 @@ Put the choices of Decisions and the open inputs of "Ask the user" to the user i
 Rules that are easy to miss:
 
 - `primaryMetric`, `secondaryMetrics` and each gate's `metric` are slugs of metrics listed in `metricRefs`.
-- A `rate` or `mean` gate passes only when its whole confidence interval clears the threshold. Too few runs give `inconclusive`, never `pass`. A single-run check uses `op` `eq`.
+- For `rate` or `mean` inequalities, the whole confidence interval must clear the threshold. A passing estimate with an interval that straddles the threshold is `inconclusive`. Do not replace a gate with an equality check to make a smaller run count pass.
 - `stoppingRule` `confidence` or `sequential` needs `targetCiHalfWidth`; `fixed` runs every run.
 - `tierRuns` names tiers of the pinned scenario and never exceeds `maxRuns`.
 - A scenario variable with `sampling` `grid` walks every combination and repeats: make `maxRuns` a multiple of the number of combinations.
@@ -168,18 +168,43 @@ Criteria predicates, stage conditions, scenario constraints and metric expressio
 
 ### 5. Size the run count
 
-`evaluation-library.sample-size-guidance` with `confidenceLevel` and `minDetectableEffect` (optional `baselineRate`, `ciMethod`, `tierKeys`) returns `suggestedRuns` and `tierRuns`. Give the user the number with what it buys ("about N runs to detect a 10 point change at 95 percent"), then set `minRuns` and `maxRuns`. More runs cost a person's time at the robot, or compute: `evaluation-job` shows the estimate before a launch.
+`evaluation-library.sample-size-guidance` is read-only. Send `confidenceLevel` and `minDetectableEffect` (optional `baselineRate`, `ciMethod`, `tierKeys`). `suggestedRuns` and `tierRuns` size the change the user wants to detect, not the number needed to pass a gate.
+
+For a **Wilson rate gate**, also send `gate` with its exact `op` and `value`, the proposed **candidate** `requestedRuns` (exclude the baseline side), and optionally `targetCiHalfWidth`. Put the expected rate in `baselineRate` outside `gate`; state the assumption (default 0.5). For example:
+
+```json
+{
+  "confidenceLevel": 0.95, "minDetectableEffect": 0.1, "baselineRate": 0.85,
+  "gate": { "op": "gte", "value": 0.7, "requestedRuns": 45, "targetCiHalfWidth": 0.05 }
+}
+```
+
+Read the returned `gate` separately:
+
+| Field | What it tells the user |
+| --- | --- |
+| `bestBound`, `feasible` | At this count, can even perfect results clear the threshold? The best lower bound uses all successes for `gte` or `gt`; the best upper bound uses zero successes for `lte` or `lt`. |
+| `minimumRuns` | Fewest runs that could clear the threshold with perfect results, not a practical budget. |
+| `expectedRuns` | Estimate to clear it at `baselineRate` and meet the requested interval half-width, if given. |
+
+A `null` count means unattainable within the supported run count under those assumptions. If `feasible` is false, flag it before spending compute or robot time. Show the user the floor, estimate and cost trade-off before setting `minRuns` and `maxRuns` or changing simulation seeds. Feasibility is not a prediction or a pass.
 
 ### 6. Test-run the protocol draft
 
-`evaluation-protocols.test-run` runs a `draft` once, for real, before it is frozen. Say before the call what it will use (a person at the bench, or compute).
+`evaluation-protocols.test-run` runs a `draft` before it is frozen. Say before the call what will run and what it will use (a person at the bench, or compute).
 
 | Protocol runs | Body besides `subjectType` and `subjectId` | What runs |
 | --- | --- | --- |
 | on a real robot, served remotely | an Artifact subject, `executionTargetType` `robot` or `fleet`, `executionTargetId` | one run that drives the robot with the Artifact from `inference-cpu` compute and waits for a grader: `evaluation-grading` |
 | on a real robot, by hand | `executionMode` `"manual"` | one run that waits for a person at the robot: `evaluation-grading` |
 | as replay | `episodeSelection` | one run on the first selected episode |
-| in simulation | `simSuiteId`, `cellId` | every case of that suite in that cell; needs `simSuite:launch`; follow it as `simulation-suite` describes |
+| in simulation | `simSuiteId`, `cellId` | one cell of the suite using the draft protocol; needs `simSuite:launch`; follow it as `simulation-suite` describes |
+
+**Simulation only:** choose one scope. A supplied `seed` replaces the draft's seeds, so check that the keys belong to that cell and seed selection.
+
+- For a quick check, `representativeCase: true` runs the first required case in plan order, or the first case if none is required.
+- To investigate known cases, send `caseKeys` instead: one or more distinct exact `caseKey` values from the matching plan or prior runs. They run in plan order. Never combine them with `representativeCase: true`.
+- Omit both to run every case in that cell. Do not silently use this broader scope if a key is refused.
 
 It returns an EvaluationJob with `testRun` `true`. Follow it and read its report as `evaluation-job` describes. Tell the user: a test-run report is marked `testRun` and is never evidence. It does not advance a model, satisfy a gate, or enter comparisons and baselines. `evaluation-jobs.list` shows test runs only with `testRun` `true` in `query`.
 
@@ -223,7 +248,8 @@ A standing baseline is the one EvaluationJob a protocol version's later evaluati
 | `VALIDATION_ERROR` 422 on save | an expression does not parse or reads an unknown root, or a field is wrong; `details` names it | fix it; test expressions first (step 4) |
 | `VALIDATION_ERROR` 422 "status changes only through the publish/deprecate actions" | an update tried to set `status` | use publish or deprecate |
 | `protocol_not_draft` 422 | a test run named a published protocol | create a draft version, or launch the published one (`evaluation-job`) |
-| `test_run_needs_cell` 422 | a simulation test run without `cellId` | pass `simSuiteId` and `cellId` (`simulation-suite`) |
+| `test_run_needs_cell` 422 | a simulation test run without a suite or cell | pass `simSuiteId` and `cellId` (`simulation-suite`) |
+| `case_key_not_found`, `case_key_collision` | a selected key is absent or repeated, or the suite produced duplicate keys | check the cell, draft seeds and exact keys (`simulation-suite`, step 6); do not substitute another case |
 | 422 with `blockers` in `details` on a test run | the launch preflight failed | each blocker has `code` and `message`; see `evaluation-job` |
 | `run_state_unavailable` 422 | the run named by `runId` kept no recorded state | use a sample `context` |
 | `run_test_needs_run_state`, `run_test_with_context` 422 | `runId` sent with a `kind` other than `runState`, or with a `context` | send `runId` alone with `runState` |
@@ -255,6 +281,8 @@ A standing baseline is the one EvaluationJob a protocol version's later evaluati
 | New draft version | `rfabric <kind> versions <id>` |
 | Version history | `rfabric <kind> history <id>` |
 | Test expressions | `rfabric eval test '<expression>' [--kind <kind>] --context '<json>'`, or `--run <run-id>` |
+| Size a rate gate | `rfabric eval sample-size-guidance --confidence-level 0.95 --min-detectable-effect 0.1 --baseline-rate 0.85 --gate-op gte --gate-value 0.7 --requested-runs 45 --target-ci-half-width 0.05` |
 | Test-run a protocol draft | `rfabric eval test-run --protocol <id or slug> --subject-type <type> --subject <id> [--execution manual]` |
+| Test one representative simulation case | `rfabric eval test-run --protocol <id or slug> --subject-type <type> --subject <id> --sim-suite <id> --cell <id> --representative-case`; for exact cases replace `--representative-case` with `--case-key <exact-key>` once per case |
 | Publish | `rfabric <kind> publish <id>` |
 | Deprecate | `rfabric <kind> deprecate <id>` |

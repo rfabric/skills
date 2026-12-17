@@ -1,7 +1,7 @@
 ---
 name: simulation-suite
 description: >-
-  A policy tested in simulation on a defined, reproducible set of cases - published evaluation scenarios, a published SimSuite over evaluation cells, and an evaluation job for a candidate against an optional baseline. Use when asked to define or change a simulation scenario or suite, add a randomization axis, seeds or faults, declare coverage cells, preflight or launch a suite, follow or cancel that job, or clone or deprecate a suite or scenario. Not for reading the report - `evaluation-job`; not for the simulation itself - `simulation-setup`.
+  Test a policy in simulation, from one failing case to a full suite with an optional baseline. Use to define, clone or retire scenarios and suites, vary conditions, seeds or faults, declare coverage cells, preflight a launch, rerun selected cases for diagnosis, or launch, follow or cancel a simulation job. For reports use `evaluation-job`; for the simulation itself use `simulation-setup`.
 ---
 
 # Define and run a simulation suite
@@ -11,7 +11,7 @@ The user ends up with a published, launchable definition of what a policy is tes
 - **EvaluationScenario** (`evs_...`): one simulated mission: the adapter profile and sim asset versions it pins, the mission, limits, faults, and the parameter axes (`variables`) it varies. The robot's observation and action contract (its embodiment) is not part of the scenario: it is the robot version's, or the world version's when the robot is part of the scene.
 - **EvaluationCell** (`evcl_...`): one site profile x operation x robot profile the workspace claims to cover, with a `coverageStatus`.
 - **SimSuite** (`ssut_...`): pinned scenarios over a matrix of cells under one protocol. It is what gets launched.
-- **EvaluationProtocol** (`evp_...`): the acceptance rules. Its `rolloutPlan` `seeds` are crossed with every parameter combination; its `protocolType` decides whether the verdict gates a release.
+- **EvaluationProtocol** (`evp_...`): the acceptance rules. Its `rolloutPlan` `seeds` are crossed with every parameter combination.
 - **EvaluationJob** (`evj_...`) and **EvaluationRun** (`evr_...`): one launch, and one run per case and side (candidate, baseline).
 
 A **case** is one parameter combination of a scenario with one seed. Cases = combinations x seeds; runs = cases x sides.
@@ -68,12 +68,13 @@ This skill launches and follows the job. The report (verdict, failures, exports,
 
 ## Decisions
 
-**Advisory or gating** (decided by the protocol, not by the suite)
+**What the result will count for**
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| Advisory (any `protocolType` but `deployment_acceptance`) | exploring, regression signal, first runs | needs published definitions only |
-| Gating (`protocolType` `deployment_acceptance`) | the verdict decides a release | every target cell must be `supported` or `physically_covered`, every staged sim asset version qualified at `interaction_eval`, and the pool must have an approved qualification |
+| Diagnostic (`caseKeys`, any protocol type) | investigate specific cases without replacing earlier results | a separate test run, **never release evidence**, even when every key is selected |
+| Advisory (omit `caseKeys`, any `protocolType` but `deployment_acceptance`) | exploring, regression signal, first runs | runs the published plan for the target cells |
+| Gating (omit `caseKeys`, `protocolType` `deployment_acceptance`) | the verdict decides a release | every target cell must be `supported` or `physically_covered`, every staged sim asset version qualified at `interaction_eval`, and the pool must have an approved qualification |
 
 **Expansion**
 
@@ -101,9 +102,7 @@ Read, do not ask:
 - Cells: `evaluation-cells.list`. Existing scenarios and suites: `evaluation-scenarios.list`, `sim-suites.list`.
 - Candidate: `artifacts.list` with `status` `ready`.
 
-Anything missing: name the skill that provides it (Before you start) and stop there.
-
-Done when: you hold the profile id, the world and robot version ids, the protocol id and the candidate id.
+Keep the profile, world and robot version, protocol and candidate ids. Anything missing: name the skill that provides it (Before you start) and stop there.
 
 ### 2. Declare the evaluation cells
 
@@ -154,9 +153,7 @@ Before the call, tell the user: publishing freezes this version; it cannot be ed
 
 `evaluation-scenarios.publish`. It checks the profile, the asset pins, the scene parameter bindings and, under a profile with `capabilities`, the formats, the embodiment of the robot version (or the world's), the mission and every name. A refusal lists each problem with its path in `details` (`issues` or `unsupported`): fix the draft and publish again.
 
-Read the published scenario's `version` and `digest`: the suite pins both.
-
-Done when: `status` is `published`.
+Once `status` is `published`, read the scenario's `version` and `digest`: the suite pins both.
 
 ### 5. Create and publish the suite
 
@@ -179,9 +176,7 @@ Done when: `status` is `published`.
 - `poolId` is optional: the pool every launch uses unless the launch names another. Without one, rFabric picks a capable pool.
 - The protocol version is pinned when the suite is created (`protocolVersion`).
 
-Then `sim-suites.publish` (same irreversibility as step 4). Publish requires a published protocol with seeds, every entry a published simulated scenario whose digest matches, and every cell in the workspace.
-
-Done when: the suite's `status` is `published`.
+Then `sim-suites.publish` (same irreversibility as step 4). Publish requires a published protocol with seeds, every entry a published simulated scenario whose digest matches, and every cell in the workspace. Check the suite's `status` is `published`.
 
 ### 6. Preflight the launch
 
@@ -199,7 +194,11 @@ Done when: the suite's `status` is `published`.
 
 Only `subjectType` and `subjectId` are required. `targetMatrix` narrows the launch to some cells of the suite; `resourceProfile` is a budget and needs all three values; `wallDeadlineS` (at least 60) ends the whole job.
 
-Read the answer to the user:
+**To diagnose specific cases**, preflight without `caseKeys` first. Use `plan.caseDetails` to match the user's conditions or a failed run's `caseKey`: each entry gives `cellId`, `scenarioId`, `parameters`, `seed`, `required` and the exact `caseKey`, once even with a baseline. Never construct keys from labels.
+
+For that diagnostic, preflight again with `caseKeys` set to a non-empty array of distinct keys from the plan. Check the returned cases match the selection in **plan order**, not request order. Each selected case runs once per side.
+
+For every launch, explain the final preflight. For a Wilson rate gate, check feasibility using the plan's `cases`, not both sides' runs (`evaluation-definitions`, step 5).
 
 | Field | Tell the user |
 | --- | --- |
@@ -213,13 +212,11 @@ Done when: `ok` is true and the user has seen runs, worker hours and GPU hours.
 
 ### 7. Launch
 
-Before the call, state the cost from the preflight plan: runs, estimated worker hours, GPU hours, and that it starts compute immediately. For a gating protocol add that the verdict will count as release evidence.
+Before the call, state the cost from the final preflight plan and that compute starts immediately. With `caseKeys`, say which cases will run and that even a pass cannot satisfy a release gate. For release evidence, preflight and launch the published gating suite without `caseKeys`.
 
 `sim-suites.launch` with the same body, plus an `idempotencyKey` (8 to 200 characters, your own value). Repeating the identical launch with the same key returns the same job; a different launch with that key answers `idempotency_conflict`.
 
-It returns the EvaluationJob: `id`, `status`, `requestedRuns`, `baselineRuns`, `estimatedWorkerHours`, `operationId`, and `embodimentDifferences` again. Give the user `https://app.rfabric.io/open/<job id>`: the evaluation's page follows the job live, and a running run there plays its live video.
-
-Done when: you hold the job id.
+Keep the returned EvaluationJob `id`. Check `requestedRuns`, `baselineRuns` and `estimatedWorkerHours` against preflight and, with `caseKeys`, that `testRun` is true. Give the user its `appUrl` to follow the job and watch live video.
 
 ### 8. Follow the job
 
@@ -240,7 +237,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 | Change a published suite (other scenarios, cells, protocol version, expansion) | `sim-suites.create-versions` -> `sim-suites.update` -> `sim-suites.publish` | launches by id keep using the version they name; earlier jobs and reports are unchanged |
 | Add a randomization axis after a failure | new scenario version with the extra variable, then a new suite version pinning it | the case count multiplies by the new axis size |
 | Copy into another workspace, or take a shared definition | `evaluation-scenarios.clone`, `sim-suites.clone` with body `{"workspaceId": "wks_..."}` | a `draft` with the same slug. A cloned suite still points at the source's protocol, scenarios and cells: re-point `protocolId`, `scenarioEntries` and `matrix` to definitions of the target workspace before publishing |
-| Run a job again (reproduce a run, or more evidence) | `sim-suites.launch` on the same suite id with the same candidate, baseline and `targetMatrix`, and a new `idempotencyKey`. The job's report carries that launch as `reproductionCommand` | the same suite version, scenarios and seeds run again as a new job; it costs the same compute |
+| Run a job again | preflight and launch the same suite version, candidate, baseline and `targetMatrix` with a new `idempotencyKey`; for a diagnostic, include the same `caseKeys` | a new job at the scoped cost. A test-run report has no `reproductionCommand`; never silently widen the scope |
 | Retire a suite | `sim-suites.deprecate` | cannot be undone. The suite no longer launches (`suite_not_published`); its jobs and reports stay |
 | Retire a scenario | `evaluation-scenarios.deprecate`, after retiring or re-pinning every suite that pins it | cannot be undone. Every suite still pinning it stops launching (`scenario_digest_mismatch`) |
 | Discard a draft | `sim-suites.delete`, `evaluation-scenarios.delete` | - |
@@ -262,6 +259,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 | `scenario_not_published`, `scenario_digest_mismatch` | an entry is not that published scenario version, or its `sha256` is not the scenario's digest | read `version` and `digest` again and update the suite draft; for a published suite, make a new version |
 | `cell_not_found`, `cell_not_supported` | a cell is not in the workspace, or a gating launch targets a cell that is not `supported` or `physically_covered` | correct the matrix; changing a cell's status is the user's decision |
 | `plan_empty` | no scenario's three keys match a cell in scope | align the scenario's keys with a cell of the matrix |
+| `case_key_collision`, `case_key_not_found` | a key was selected or generated twice, or is absent from the plan for these cells and seeds | check the unfiltered plan for the same suite version and cells. Fix duplicate inputs or the suite definition; do not drop a missing key and launch the rest |
 | `subject_not_runnable` | the candidate (or baseline) has no container image to run | use an artifact with an `inference_server` image (`artifact-build`) |
 | `asset_qualification_insufficient` | a gating launch stages a sim asset version below `interaction_eval`; ids in `details` | qualify them (`sim-asset-build`), or use an advisory protocol |
 | `no_capable_pool`, `pool_not_qualified`, `target_not_verified` | no pool fits the profile's resources; the pool has no approved qualification for gating; the pool's target is not verified | `compute-setup` |
@@ -295,6 +293,7 @@ Done when: the job is terminal and the user has the job id, its status and the l
 | Scenario | `rfabric evaluation-scenario create --data @scenario.json`, `rfabric evaluation-scenario publish <scenario-id>` |
 | Suite | `rfabric sim-suite create --data @suite.json`, `rfabric sim-suite publish <suite-id>` |
 | New version, clone, retire, history | `versions <id>`, `clone <id> --workspace <workspace>`, `deprecate <id>`, `history <id>` on `rfabric evaluation-scenario` and `rfabric sim-suite` |
-| Preflight | `rfabric sim run <suite> --candidate <id> [--baseline <id>] --preflight` |
+| Preflight | `rfabric sim run <suite> --candidate <id> [--baseline <id>] [--cell <cell-id>]... --preflight` |
+| Diagnostic only | `rfabric sim run <suite> --candidate <id> --case-key <exact-key> [--case-key <exact-key>]... --preflight`; keep the same cells and baseline if used. Remove only `--preflight` to launch |
 | Launch and wait | `rfabric sim run <suite> --candidate <id> [--baseline <id>] [--cell <cell-id>]... [--pool <pool-id>] --wait [--junit report.xml] [--markdown report.md]`; `<suite>` is an id, a slug or `slug@version`. Budget: `--max-worker-hours`, `--max-parallel-gpu`, `--max-parallel-cpu` (all three together); deadline: `--wall-deadline <seconds>` |
 | Follow, cancel | `rfabric evaluation-job progress <job-id>`, `rfabric evaluation-job cancel <job-id>` |
