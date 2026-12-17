@@ -209,7 +209,7 @@ They need a signed-in CLI with the workspace set (`rfabric config set workspace 
 | Similar to an episode or moment | `rfabric embeddings query <episode-id> --space <name> [--frame-ms <ms> \| --range-ms <start>,<end>]` |
 | Inspect an episode | `rfabric data inspect <episode-id>` |
 | Open it in the app | `rfabric episode open <episode-id> [--at m:ss]` |
-| Extract and list clips | `rfabric episode clip create <episode-id> --start-ns <ns> --end-ns <ns> [--stream <stream-id>] [--layout single\|grid]`, `rfabric episode clip list <episode-id>` |
+| Extract and list clips | `rfabric episode clip create <episode-id> --start-ns <ns> --end-ns <ns> --stream <stream-id>` (layout `single`, the default) or `--layout grid`, `rfabric episode clip list <episode-id>` |
 | Add a custom marker | `rfabric episode events add <episode-id> <type> --label <label> --t-ns <ns>` |
 | Trace lineage | `rfabric lineage <entity-id> --direction up\|down [--summary] [--types episode,model] [--async --wait]` |
 | Re-run or export a saved lineage query | `rfabric saved-lineage-query run <id>`, `rfabric saved-lineage-query export <id> --format report --dest report.md` |
