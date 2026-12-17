@@ -138,6 +138,10 @@ Name an operation only by its `operationId` in an inline code span: `` `sim-asse
 
 Fence an rfabric.yaml example with the info string `yaml rfabric.yaml`. The tests check every such block against the JSON Schema of rfabric.yaml (sections, keys, and values the schema enumerates, such as `graded`), and fail when another YAML block holds a section of rfabric.yaml, so no example escapes the check.
 
+### Request examples
+
+Introduce a request example with a line that names its operation in a code span, then a `json` block: "`training-runs.create`:". The tests check every such block against that operation's request body in the OpenAPI document: each key must be one the body takes, and each key it requires must be there. An example of one item of the body (a row of a list) is checked against the item's schema. Write `"...": "<what is left out>"` for keys left out on purpose.
+
 ## Tests
 
 Node.js 22 or later, no packages:

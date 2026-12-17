@@ -9,7 +9,7 @@ An imported version is a draft that records its `source` (`library`, `repository
 | # | Step | Who | Operations | Wait |
 | --- | --- | --- | --- | --- |
 | 1 | Choose where the model comes from | user decides | `sim-assets.catalog`, `sim-assets.sources-resolve` | none |
-| 2 | Import it, or upload it | agent | `sim-assets.catalog-import`, `sim-assets.imports`, or `sim-assets.create`, `sim-assets.create-versions`, `sim-assets.versions-upload`, `sim-assets.versions-upload-sessions`, `sim-assets.versions-upload-sessions-parts`, `sim-assets.versions-upload-sessions-complete` | `operations.get` until `succeeded` |
+| 2 | Import it, or upload it | agent | `sim-assets.catalog-import`, `sim-assets.imports`, or `sim-assets.create`, `sim-assets.create-versions`, `sim-assets.versions-upload`, `sim-assets.versions-upload-sessions`, `sim-assets.versions-upload-sessions-grant`, `sim-assets.versions-upload-sessions-complete` | `operations.get` until `succeeded` |
 | 3 | Convert to a missing format | agent | `sim-assets.versions-convert` | `operations.get` until `succeeded` |
 | 4 | Check validation and previews, publish | agent | `sim-assets.list-versions`, `sim-assets.versions-publish` | until validation and previews settle |
 
@@ -39,10 +39,10 @@ An imported version is a draft that records its `source` (`library`, `repository
 
 1. `sim-assets.create` (`workspaceId`, `name`, `slug`, `kind` `robot_description`) unless the asset exists.
 2. `sim-assets.create-versions` for a draft version with its `format` and, for an archive, `rootPath`, the root document inside it.
-3. `sim-assets.versions-upload` with the file's `sizeBytes` and `sha256`: it returns the upload session (`sessionId`, `status`, `parts` with presigned URLs). `status` `completed` means the content is already stored: send nothing.
-4. `sim-assets.versions-upload-sessions` gives `partSizeBytes`, `partCount` and the `acknowledgedParts`. Upload part n (from byte (n-1) x `partSizeBytes`, `partSizeBytes` long, the last part shorter) to its URL and keep its `etag`. Sign the part URLs you lack with `sim-assets.versions-upload-sessions-parts` (`fromPartNumber`, `toPartNumber`).
-5. `sim-assets.versions-upload-sessions-parts-acknowledge` with the `{"partNumber", "etag"}` of each part you sent; a part not acknowledged fails completion with `part_not_acknowledged`.
-6. `sim-assets.versions-upload-sessions-complete` with every `{"partNumber", "etag"}`.
+3. `sim-assets.versions-upload` with the file's `sizeBytes`, `sha256`, `crc32c` and `fileName` (its name: the stored content keeps its extension): it returns the upload session (`sessionId`, `status`, `grant`). `status` `completed` means the content is already stored: send nothing.
+4. Send the bytes as the `grant` says (`rfabric-basics`, Bytes): a `single` grant in one request, a `multipart` grant part by part, keeping each part's `etag`. Grant URLs expire after about an hour: `sim-assets.versions-upload-sessions-grant` returns a fresh grant; after an interruption `sim-assets.versions-upload-sessions` gives the `acknowledgedParts`.
+5. A `multipart` grant: `sim-assets.versions-upload-sessions-parts-acknowledge` with the `{"partNumber", "etag"}` of each part you sent; a part not acknowledged fails completion with `part_not_acknowledged`.
+6. `sim-assets.versions-upload-sessions-complete`: with every `{"partNumber", "etag"}` for a `multipart` grant, without parts for a `single` one.
 
 A version accepts content once: create another version to upload other bytes.
 

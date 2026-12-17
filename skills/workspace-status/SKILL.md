@@ -220,7 +220,7 @@ Pick the next step in this order: a critical alert, an item assigned to the user
 | a name, tag or state without a kind | `search.list` with `query` `workspaceId` and `q` |
 | "in any workspace" | `search.org` with `query` `organizationId` and `q`: one partition per workspace the user reaches |
 
-`q` is a list of terms separated by spaces; every term must match. Results carry `entityType`, `entityId`, `name` and `state`.
+`q` is a list of terms separated by spaces; every term must match. Results carry `entityType`, `entityId`, `name`, `state`, `createdAt`, `path` (the records it sits in, each `entityType`, `entityId`, `name`, `label`), `robotIds`, `fileTypes`, and for a record with stored files where they are (`objectUri`, `storageConnectionId`). A record's files themselves: its `files` operation (`rfabric-basics`, Bytes).
 
 | Term | Matches |
 | --- | --- |
@@ -229,6 +229,8 @@ Pick the next step in this order: a critical alert, an item assigned to the user
 | `state:<state>` | the entity's state |
 | `tag:<tag>` | a tag |
 | `created>2026-01-31`, `created<2026-03-01` | created after or before an ISO date |
+| `robot:<robot id>` | records of one robot (`rbt_...`) |
+| `fileType:mp4`, `fileType:video/mp4` | records holding files of that extension or content type |
 | `<attribute>=<value>`, also `>`, `<`, `>=`, `<=` | a custom attribute |
 
 For Episodes by content, use `episode-search`.
@@ -246,7 +248,7 @@ For Episodes by content, use `episode-search`.
 | 404 `NOT_FOUND` on a workspace | wrong id | list again with `workspaces.list` |
 | 429 `RATE_LIMIT_EXCEEDED` | too many calls in the window | wait until `reset` in `details` (seconds since epoch); `limits.list` shows the limit and window |
 | a tile has `unavailable` true | that source gave no reading | report it as unknown and continue |
-| 400 `BAD_REQUEST` on `search.list`, "Malformed structured term" | a `type:`, `tag:`, `state:` or `created` term has no value | fix the term at `position` in `details` |
+| 400 `BAD_REQUEST` on `search.list`, "Malformed structured term" | a `type:`, `tag:`, `state:`, `robot:`, `fileType:` or `created` term has no value, or `robot:` names no robot id | fix the term at `position` in `details` |
 | 400 "Unknown filter field(s)" on a list | the filter is not one the operation documents | use only the `query` fields in its description |
 | 409 `operation_terminal` on cancel | the Operation already succeeded or failed | read it with `operations.get` |
 | 409 `operation_not_cancellable` on cancel | this kind of Operation runs to its end | wait for it; report its progress |

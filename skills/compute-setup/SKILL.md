@@ -46,7 +46,7 @@ The user often arrives with one need. Go straight to its section; each is usable
 ## Before you start
 
 - **Permissions**: reading needs `compute:read` (every member); targets, pools, workers, machines, compute credentials and the compute settings need `compute:administer` (built-in roles `operator`, `admin`, `owner`); recording and approving qualifications needs `compute:qualify` (`admin`, `owner`). `introspect.whoami` lists them under `permissions`. A container registry credential needs organization role `owner` or `admin` in the scope it is created for.
-- **Needs**: a workspace (`workspace-setup`). A connected target also needs a verified storage connection to a bucket in the same cloud account with `writable` `true` (`storage-connection`: write access on AWS or Google Cloud), and on the cloud side a person who may create the stack or run the script: ask who that is before step 4. Its machines start rFabric's handler images: rFabric grants that AWS account or Google Cloud worker service account pull on them itself when it verifies the target (the check `job_image_pull`).
+- **Needs**: a workspace (`workspace-setup`). A connected target also needs, on the cloud side, a person who may create the stack or run the script: ask who that is before step 4. It needs no bucket: every target stores its work in the workspace's data storage. Its machines start rFabric's handler images: rFabric grants that AWS account or Google Cloud worker service account pull on them itself when it verifies the target (the check `job_image_pull`).
 - **Ask the user**:
 
 | Input | Why | How to find it or default |
@@ -143,13 +143,13 @@ Every piece of work is an Operation (`op_...`) with one or more tasks. From an O
 | why a task waits | `compute-tasks.get` | `claimable` with no attempt: no machine has claimed it yet (capacity is starting, or the pool is at `maxCapacity`); `blocked`: it waits for the tasks in `dependsOn` |
 | each try | `compute-attempts.list` with `query` `{"computeTaskId"}` | `status` (`claimed`, `running`, `committed`, `expired`, `cancelled`), `classification`, `error`, `executionProvenance`, `usage`, `storageConnectionId` |
 | the log | `compute-attempts.logs` with `query` `{"tail": 200}` | `lines[]`; `source` `none` means the attempt has no log yet; 503 means the log cannot be read right now |
-| one output's bytes | `compute-attempts.outputs-download-url` with `query` `{"path": "outputs/<file>"}`, the path as the attempt's committed manifest lists it | `url`, a signed download valid until `expiresAt`; 404 `output_not_found`: the attempt committed no such output; 409 `attempt_storage_unavailable`: a self-hosted attempt, its files are on that host |
+| one output's bytes | `compute-attempts.outputs-download-url` with `query` `{"path": "outputs/<file>"}`, the path as the attempt's committed manifest lists it | `url`, a signed download valid until `expiresAt`; 404 `output_not_found`: the attempt committed no such output |
 | the machines of a pool | `compute-machines.list` with `query` `{"computePoolId"}` | `state` (`requested`, `pending`, `running`, `succeeded`, `failed`, `cancelled`, `lost`), `instanceType`, `spot` |
 | what it used | `compute-reservations.list` with `query` `{"operationId"}` | `estimateGpuSeconds`, `actualGpuSeconds`, `estimateCostMicros`, `actualCostMicros`, `status` (`reserved`, `settled`, `released`) |
 
 `classification` says how a task or attempt ended: `succeeded`; `product_failure` (the user's code or model failed); `invalid` (bad input); `timeout`; `infra_error` and `preempted` (rFabric retries these); `cancelled`. Report `product_failure` and `invalid` as the user's to fix, with the log tail.
 
-Where an attempt keeps its files, `storageConnectionId` says: `null` is rFabric storage; otherwise the workspace's data storage when one is set (`storage-connection`, Use a bucket as data storage), else the storage connection of a connected target. A self-hosted attempt keeps them on its host. A workspace whose data storage cannot be written gets no attempt: the task ends `failed` with `classification` `infra_error` and a finding `data_storage_unavailable` in `findings` (`compute-tasks.get`), whose message names the `reason`.
+Every attempt, on every target (rFabric's, connected, self-hosted, local Docker), keeps its files in the workspace's data storage as it was when the attempt claimed its task: `storageConnectionId` `null` is rFabric storage, otherwise the user's bucket (`storage-connection`, Use a bucket as data storage). Workers send every file through URLs rFabric signs, and results move from the attempt to their record (checkpoint, run output, evidence, dataset files) when the attempt commits. A workspace whose data storage cannot be written gets no attempt: the task ends `failed` with `classification` `infra_error` and a finding `data_storage_unavailable` in `findings` (`compute-tasks.get`), whose message names the `reason`.
 
 ## Container registry access
 
@@ -265,7 +265,7 @@ The rotated credential is a secret shown once: say before the call that it will 
 | --- | --- |
 | List | `rfabric compute-target ls`, `rfabric compute-pool ls`, `rfabric compute-task ls -f operationId=<id>` |
 | Grant | `rfabric provider-credential setup-token --cloud aws --purpose compute --region <region>`, then `rfabric provider-credential probe-grant` with the same flags plus `--external-id` and `--account-id` |
-| Discover and connect | `rfabric provider-credential compute-resources <credential-id> --region <region>`, `rfabric compute-target connect --credential <credential-id> --region <region> --storage-connection <connection-id> --pool <key> [--name <name>]` (without `--name` the target is `<cloud>-<region>-<first 8 characters of externalId>`) |
+| Discover and connect | `rfabric provider-credential compute-resources <credential-id> --region <region>`, `rfabric compute-target connect --credential <credential-id> --region <region> --pool <key> [--name <name>]` (without `--name` the target is `<cloud>-<region>-<first 8 characters of externalId>`) |
 | Verify | `rfabric compute-target verify <target-id>` |
 | Logs, outputs | `rfabric compute-attempt logs <attempt-id>`, `rfabric compute-attempt outputs download <attempt-id> --path <path> [--dest <file>]` |
 | Workers | `rfabric compute-worker ls`, `rfabric compute-worker update <worker-id> --field status=draining`, `rfabric compute-worker rotate-credential <worker-id>`, `rfabric compute-worker revoke <worker-id>` |

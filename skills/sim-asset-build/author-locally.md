@@ -11,7 +11,7 @@ What is not recorded is the build history: no prompt, no approved plan, no build
 | 1 | Agree on the scene | user decides | - | the user's answer |
 | 2 | Stage the dependencies locally | agent | `sim-assets.list`, `sim-assets.list-versions`, `sim-assets.versions-fetch-url` | downloads |
 | 3 | Write the files and check that they load | agent | - | none |
-| 4 | Register and upload each version, dependencies first | agent | `sim-assets.create`, `sim-assets.create-versions`, `sim-assets.versions-upload`, `sim-assets.versions-upload-sessions`, `sim-assets.versions-upload-sessions-parts`, `sim-assets.versions-upload-sessions-parts-acknowledge`, `sim-assets.versions-upload-sessions-complete` | upload |
+| 4 | Register and upload each version, dependencies first | agent | `sim-assets.create`, `sim-assets.create-versions`, `sim-assets.versions-upload`, `sim-assets.versions-upload-sessions`, `sim-assets.versions-upload-sessions-grant`, `sim-assets.versions-upload-sessions-parts-acknowledge`, `sim-assets.versions-upload-sessions-complete` | upload |
 | 5 | Check validation and previews, fix by a new version | agent, then the user looks | `sim-assets.list-versions`, `operations.list` | validation and previews |
 | 6 | Qualify and publish | user decides, agent calls | `sim-assets.versions-qualify`, `sim-assets.versions-publish` | none |
 
@@ -49,7 +49,7 @@ Objects before the scene, because a scene's `dependencies` must already hold con
 2. `sim-assets.create-versions` with `format`, `dependencies` (`[{"assetVersionId": "smav_..."}]`, every version its files reference), `parameters` (the scene parameters) and, for an archive, `rootPath`. A version's declaration is fixed once created.
 3. Rename its directory to the new version id, `sim-assets/<smavId>/`, and update the scene's `../<smavId>/` references to it.
 4. Package it: a single root document as it is, or a `.tar` or `.tar.gz` of its directory's contents with `rootPath` the root document inside it.
-5. Upload it as step 2 of [robot-models.md](robot-models.md) describes for local files: `sim-assets.versions-upload` with `sizeBytes` and `sha256` (measure them with `rfabric_upload` and `path` alone), each part with `rfabric_upload`, `sim-assets.versions-upload-sessions-parts-acknowledge` with each part's `etag`, then `sim-assets.versions-upload-sessions-complete`.
+5. Upload it as step 2 of [robot-models.md](robot-models.md) describes for local files: `sim-assets.versions-upload` with `sizeBytes`, `sha256`, `crc32c` (measure them with `rfabric_upload` and `path` alone) and `fileName`, the bytes with `rfabric_upload` as the grant says, for a `multipart` grant `sim-assets.versions-upload-sessions-parts-acknowledge` with each part's `etag`, then `sim-assets.versions-upload-sessions-complete`.
 
 A version accepts content once: a fix is another version (step 5).
 

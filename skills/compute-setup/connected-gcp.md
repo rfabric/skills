@@ -6,7 +6,7 @@ Before the grant, have ready:
 
 - the region (a Google Cloud region such as `europe-west4`); a grant covers one region;
 - the project id;
-- a verified storage connection to a bucket of the same project with `writable` `true` (`storage-connection`): the target keeps task inputs, outputs, checkpoints and logs there, unless the workspace has a data storage of its own, which wins; rFabric signs the workers' transfers with that connection's grant. The compute script grants no bucket access of its own;
+- nothing for data: workers read inputs and write outputs and checkpoints in the workspace's data storage (rFabric storage, or the user's own bucket: `storage-connection`, Use a bucket as data storage) through URLs rFabric signs for each file. The compute script grants no bucket access;
 - rFabric's handler images need nothing from you: every job starts one, from rFabric's own Artifact Registry repository, and rFabric grants the worker service account (rfabric-worker@<project id>.iam.gserviceaccount.com, which the script creates) read access there itself when the target is verified (the check `job_image_pull`), and removes it when the target is disabled or deleted. rFabric's own enrichment methods never run on these machines; they run on rFabric's pools.
 
 ## Run the compute script
@@ -89,7 +89,6 @@ Register (`provider-credentials.create`, needs `compute:administer`):
   "organizationId": "org_...",
   "providerCredentialId": "pcred_...",
   "region": "<region>",
-  "storageConnectionId": "sc_...",
   "pools": [{ "key": "<region>/gpu" }, { "key": "<region>/cpu" }]
 }
 ```
@@ -108,7 +107,6 @@ Register (`provider-credentials.create`, needs `compute:administer`):
 | `impersonate` | rFabric can act as the rfabric-compute service account |
 | `batch_list_jobs` | it can list Batch jobs in the region |
 | `batch_create_permission` | it may create Batch jobs |
-| `bucket_access` | the storage connection reaches the bucket |
 | `job_image_pull` | rFabric granted the worker service account its pools name read access to its handler images; it fails when no pool names one. Until it passes, jobs fail at the image pull |
 
 ## Images on this target

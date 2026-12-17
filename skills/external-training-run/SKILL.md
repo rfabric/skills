@@ -18,10 +18,10 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 2 | Report status, metrics and logs | agent, or the user's training code | `training-runs.status`, `training-runs.create-metrics`, `training-runs.create-logs` | the training itself |
 | 3 | Close the run | agent | `training-runs.status` | none |
 | 4 | Register the Checkpoint | agent | `checkpoints.create` | none |
-| 5 | Upload its bytes | agent, from the machine that holds the files | `checkpoints.upload`, `checkpoints.upload-sessions`, `checkpoints.upload-sessions-parts`, `checkpoints.upload-sessions-complete` | per file: assembly and a SHA-256 check |
-| 6 | Confirm verification | agent | `checkpoints.get`, `checkpoints.download-url` | rFabric digests every file again; report after 10 minutes |
+| 5 | Upload its bytes | agent, from the machine that holds the files | `checkpoints.upload`, `checkpoints.upload-sessions`, `checkpoints.upload-sessions-grant`, `checkpoints.upload-sessions-complete` | per file: assembly and a size and CRC-32C check |
+| 6 | Confirm verification | agent | `checkpoints.get`, `checkpoints.files` | rFabric digests every file again; report after 10 minutes |
 | 7 | Export the record | agent | `training-runs.reproducibility-export`, `training-runs.export` | none |
-| 8 | Media, run outputs and alerts (optional) | agent, or the user's training code | `training-runs.create-media`, `training-runs.create-outputs`, their upload session operations, `training-runs.alerts` | per file: assembly and a SHA-256 check |
+| 8 | Media, run outputs and alerts (optional) | agent, or the user's training code | `training-runs.create-media`, `training-runs.create-outputs`, their upload session operations, `training-runs.alerts` | per file: assembly and a size and CRC-32C check |
 
 Order matters in two places: metrics and logs are refused once the run is closed, so step 3 comes after the last metric; run outputs are accepted until 1 hour after the run closed. Checkpoints can be registered from the first in-flight report on, also after the run is closed.
 
@@ -62,8 +62,8 @@ The SDK writes nothing to an experiment tracker. A run recorded here reaches Wei
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| Upload the checkpoint bytes (recommended) | the checkpoint will be evaluated, promoted, downloaded or fine-tuned from | rFabric stores and verifies the bytes; they are write-once |
-| Reference outside storage (`storageRef` at registration) | the bytes must stay where they are | the Checkpoint is `external` for good: never verified, never uploadable, not downloadable through rFabric |
+| Upload the checkpoint bytes (recommended) | the checkpoint will be evaluated, promoted, downloaded or fine-tuned from | rFabric stores the bytes in the workspace's data storage and verifies them; they are write-once |
+| Reference outside storage (`objectUri` at registration) | the bytes must stay where they are | the Checkpoint is `external` for good: never verified, never uploadable, not downloadable through rFabric |
 
 ## Steps
 
@@ -126,21 +126,21 @@ Send every remaining metric and log batch first. Then one last `training-runs.st
 
 ### 4. Register the Checkpoint
 
-`checkpoints.create` with `trainingRunId`, `step`, and optionally `epoch`, `formatLabel` (for example `safetensors`) and `metrics`. Without `storageRef` the Checkpoint starts with `storageState` `unverified` and waits for its bytes.
+`checkpoints.create` with `trainingRunId`, `step`, and optionally `epoch`, `formatLabel` (for example `safetensors`) and `metrics`. Without `objectUri` the Checkpoint starts with `storageState` `unverified` and waits for its bytes.
 
 - `metrics` with `val_loss` or `loss` decide the run's `bestCheckpoint`: the best `val_loss` by its direction (`rule` `best_val_loss`; lowest unless the Experiment declares otherwise), else the best `loss` (`best_loss`), else the last Checkpoint (`final`).
 - The run must have reported an in-flight status, and must not be `cancelled`.
 
 ### 5. Upload its bytes
 
-1. **Manifest**: for every file of the checkpoint directory its `relativePath` (letters, digits, `.`, `_`, `-` and `/`; no `.` or `..` segment; each once), `sizeBytes` and lowercase hex `sha256`. At most 10,000 files. Tell the user the file count and the total size. With many files, prefer `rfabric checkpoint upload` (The rfabric CLI).
-2. **Start**: `checkpoints.upload` with body `{"files": [...]}`. It returns `uploadGroupId` and one entry in `sessions` per file: `relativePath`, `sessionId`, `status`, `parts` (`partNumber`, `url`). A session that is already `completed` holds bytes the workspace stores: send nothing for it.
-3. **Send each `inProgress` file**: `checkpoints.upload-sessions` gives `partSizeBytes`, `partCount` and `acknowledgedParts` (part number to `etag` of the parts already recorded: skip them and reuse those `etag` values). Part n is the bytes from (n-1) x `partSizeBytes`, `partSizeBytes` long, the last part shorter. PUT it to its `url` as the base skill describes and keep the `etag`. The start response signs at most the first 100 parts; sign more with `checkpoints.upload-sessions-parts` (`fromPartNumber`, `toPartNumber`). After each PUT, acknowledge the part with `checkpoints.upload-sessions-parts-acknowledge` (`parts`, each `{"partNumber", "etag"}`), a file of one part too: completion refuses a part that was not acknowledged (`part_not_acknowledged`), and an interrupted upload continues after the last acknowledged part.
-4. **Finish each file**: once every part is acknowledged, `checkpoints.upload-sessions-complete` with every `{"partNumber", "etag"}`. It answers 202: rFabric assembles the file and checks its size and SHA-256 in the background. Poll `checkpoints.upload-sessions` until `status` is `completed`. `aborted` with an `abortReason` means the assembled bytes did not match what the manifest declared: the Checkpoint is back to `unverified`; start again at 2.
+1. **Manifest**: for every file of the checkpoint directory its `relativePath` (letters, digits, `.`, `_`, `-` and `/`; no `.` or `..` segment; each once), `sizeBytes`, lowercase hex `sha256` and `crc32c` (`rfabric-basics`, Bytes). At most 10,000 files. Tell the user the file count and the total size. With many files, prefer `rfabric checkpoint upload` (The rfabric CLI).
+2. **Start**: `checkpoints.upload` with body `{"files": [...]}`. It returns `uploadGroupId` and one entry in `sessions` per file: `relativePath`, `sessionId`, where the file is written (`objectUri`, `storageConnectionId`), `status` and `grant`. A session that is already `completed` (`grant` null) holds bytes the workspace stores: send nothing for it.
+3. **Send each `inProgress` file** as its `grant` says (`rfabric-basics`, Bytes): a `single` grant in one request, a `multipart` grant part by part. For a `multipart` grant, acknowledge each part after its PUT with `checkpoints.upload-sessions-parts-acknowledge` (`parts`, each `{"partNumber", "etag"}`): completion refuses a part that was not acknowledged (`part_not_acknowledged`). Grant URLs expire after about an hour: `checkpoints.upload-sessions-grant` returns a fresh grant for the same upload. After an interruption, `checkpoints.upload-sessions` gives `acknowledgedParts` (part number to `etag` of the parts already recorded): skip them and reuse those `etag` values.
+4. **Finish each file**: `checkpoints.upload-sessions-complete`, with every `{"partNumber", "etag"}` for a `multipart` grant, without parts for a `single` one. It answers 202: rFabric assembles the file and checks its size and CRC-32C in the background. Poll `checkpoints.upload-sessions` until `status` is `completed`. `aborted` with an `abortReason` means the assembled bytes did not match what the manifest declared: the Checkpoint is back to `unverified`; start again at 2.
 
 - Interrupted: call `checkpoints.upload` again with the identical manifest. It returns the same sessions and the upload continues.
 - To give up: `checkpoints.upload-sessions-abort` on each open session. The next `checkpoints.upload` starts the upload over.
-- The parts, acknowledge, complete and abort calls answer without the `data` wrapper.
+- The grant, acknowledge, complete and abort calls answer without the `data` wrapper.
 
 ### 6. Confirm verification
 
@@ -148,7 +148,7 @@ When the last session is `completed`, rFabric digests every stored file again. P
 
 | `storageState` | Meaning | Do |
 | --- | --- | --- |
-| `verified` | the bytes are stored and match; `contentHash`, `size`, `verifiedAt` and `storageRef` are set | prove it with `checkpoints.download-url`: it lists every file with its `sha256` |
+| `verified` | the bytes are stored and match; `contentHash`, `size`, `verifiedAt` and `objectUri` (the Checkpoint's folder) are set | prove it with `checkpoints.files`: it lists every file with its `sha256` and a `downloadUrl` |
 | `verification_failed` | `verificationFailures` lists each file with a `reason`: `digest_mismatch`, `member_missing`, `member_undeclared` or `verification_error`; the stored bytes were removed | fix the files or the manifest, then step 5 again |
 | `unverified` | a session was aborted or expired | step 5 again |
 | `uploading`, still, after the wait | a file is not complete, or the check has not finished | `checkpoints.upload` again with the identical manifest: it returns every session with its `status`; finish the open ones, then poll again |
@@ -162,10 +162,10 @@ A verified Checkpoint cannot be uploaded again. To replace its bytes, register a
 
 ### 8. Media, run outputs and alerts
 
-Both kinds of file go up like a checkpoint file (step 5): the create call opens an upload session and returns `upload` (`sessionId`, `parts` with signed `url`s, `status`). PUT each part and acknowledge it right after its PUT with the session's parts-acknowledge operation (below; `parts`, each `{"partNumber", "etag"}`), a file of one part too; then complete the session with every `{"partNumber", "etag"}`. Completion without the acknowledgement refuses the part as `part_not_acknowledged`. Poll the session until it is `completed`. The same create again (same content) answers 200 with the existing item and its session handle, so an interrupted upload resumes.
+Both kinds of file go up like a checkpoint file (step 5): the create call declares the file and opens an upload session, and returns `upload` (`sessionId`, `status`, `grant`). Send the bytes as the grant says; for a `multipart` grant acknowledge each part right after its PUT with the session's parts-acknowledge operation (below; `parts`, each `{"partNumber", "etag"}`). Then complete the session: with every `{"partNumber", "etag"}` for a `multipart` grant, without parts for a `single` one. Completion without the acknowledgement refuses the part as `part_not_acknowledged`. Poll the session until it is `completed`. The same create again (same content) answers 200 with the existing item and its session handle, so an interrupted upload resumes; the session's grant operation (below) gives fresh URLs.
 
-- **Media**: `training-runs.create-media` with `series`, `step`, `mediaType`, `sizeBytes` and `contentHash` (lowercase hex SHA-256). Types and limits: `image/png`, `image/jpeg`, `image/webp` (20 MiB), `video/mp4` (500 MiB), `audio/wav`, `audio/mpeg`, `audio/ogg` (100 MiB), and JSON documents `application/vnd.rfabric.histogram+json`, `application/vnd.rfabric.point-cloud+json`, `application/vnd.rfabric.plot+json` (16 MiB; their shapes are in the operation's description). Session operations: `training-runs.media-upload-sessions`, `training-runs.media-upload-sessions-parts`, `training-runs.media-upload-sessions-parts-acknowledge`, `training-runs.media-upload-sessions-complete`, `training-runs.media-upload-sessions-abort`. The item turns `stored`, or `failed` with `failureReason`; read with `training-runs.list-media`.
-- **Run outputs**: `training-runs.create-outputs` with `name` (path relative to the output directory, unique per run), optional `typeLabel` (for example `onnx`), `sizeBytes` and `contentHash`, while the run is open or within 1 hour after it closed. Session operations: `training-runs.outputs-upload-sessions`, `training-runs.outputs-upload-sessions-parts`, `training-runs.outputs-upload-sessions-parts-acknowledge`, `training-runs.outputs-upload-sessions-complete`, `training-runs.outputs-upload-sessions-abort`. The output turns `stored` or `failed`; read with `training-runs.list-outputs`. Other runs can read it (`inputTrainingRunOutputIds`).
+- **Media**: `training-runs.create-media` with `series`, `step`, `mediaType`, `sizeBytes`, `contentHash` (lowercase hex SHA-256) and `crc32c`. Types and limits: `image/png`, `image/jpeg`, `image/webp` (20 MiB), `video/mp4` (500 MiB), `audio/wav`, `audio/mpeg`, `audio/ogg` (100 MiB), and JSON documents `application/vnd.rfabric.histogram+json`, `application/vnd.rfabric.point-cloud+json`, `application/vnd.rfabric.plot+json` (16 MiB; their shapes are in the operation's description). Session operations: `training-runs.media-upload-sessions`, `training-runs.media-upload-sessions-grant`, `training-runs.media-upload-sessions-parts-acknowledge`, `training-runs.media-upload-sessions-complete`, `training-runs.media-upload-sessions-abort`. The item turns `stored`, or `failed` with `failureReason`; read with `training-runs.list-media`.
+- **Run outputs**: `training-runs.create-outputs` with `name` (path relative to the output directory, unique per run), optional `typeLabel` (for example `onnx`), `sizeBytes`, `contentHash` and `crc32c`, while the run is open or within 1 hour after it closed. Session operations: `training-runs.outputs-upload-sessions`, `training-runs.outputs-upload-sessions-grant`, `training-runs.outputs-upload-sessions-parts-acknowledge`, `training-runs.outputs-upload-sessions-complete`, `training-runs.outputs-upload-sessions-abort`. The output turns `stored` or `failed`; read with `training-runs.list-outputs`, and its bytes with `training-runs.files`. Other runs can read it (`inputTrainingRunOutputIds`).
 - **Alerts**: `training-runs.alerts` with a fresh `reportId`, `title` (1 to 200 characters), `text` (at most 4,000) and `severity` (`info`, `warning`, `error`, `critical`) fires an Alert on the run that reaches the run's creator and the workspace's alert routing (`alerting`). Say what it sends before the call. `status` `rateLimited`: the run already sent 10 alerts in the last 60 minutes and this one was not sent.
 
 ## Import finished runs
@@ -191,14 +191,14 @@ Both kinds of file go up like a checkpoint file (step 5): the create call opens 
 - The Experiment is found by its exact name in the workspace, and created when there is none: tell the user which ones the import will create.
 - A run is keyed by the workspace, `sourceTracker` and `sourceId`: make every `sourceId` unique to its tracker and project, for example `<entity>/<project>/<run id>`. A row imported before updates its run: every field comes from the row again (a missing `metrics`, `tags` or `name` clears or resets it, and a new `experimentName` moves the run), and points the run already holds (same `series` and `step`) keep their first value. Say so before importing over earlier runs.
 - The result is `imported` (runs created), `updated` (runs updated) and `errors` (`sourceId`, `error`), one per failed row: a failed row writes nothing, and the other rows are kept. A body that fails validation writes nothing at all (Problems).
-- Optional: `project` in the body (kept on each run as `importProvenance` `project`), and per row `checkpoints` (at most 1,000, each `step`, `storageRef` and optional `epoch`, `contentHash`, `metrics`): registered as external Checkpoints whose bytes stay where `storageRef` points; a repeat updates them by `storageRef`.
+- Optional: `project` in the body (kept on each run as `importProvenance` `project`), and per row `checkpoints` (at most 1,000, each `step`, `objectUri` and optional `epoch`, `contentHash`, `metrics`): registered as external Checkpoints whose bytes stay where `objectUri` points; a repeat updates them by `objectUri`.
 - Verify with `training-runs.list` (query `experimentId`) and `training-runs.chart-metrics`. Checkpoints of an imported run follow steps 4 to 6.
 
 ## Import a W&B project
 
 1. A `verified` tracker connection that reaches the workspace: `training-run`, its experiment tracker file, steps 1 and 2. It reads the projects of its `entity` only.
 2. `integration-connections.projects` with `pathParameters` `id` (the connection) and query `workspaceId` lists the project names. Ask which one.
-3. Before the import, say what it does: every finished run of the project becomes a TrainingRun of the workspace. Its W&B group names the Experiment (the project name for a run without a group), created when missing; name, config and tags come along, the summary becomes `metrics`, the full history becomes metric points; finished runs land `completed`; failed, crashed and killed runs land `failed`; runs still going are skipped. Each version of the run's `model` artifacts becomes a Checkpoint with a `storageRef` (the object in the user's own storage, else the W&B address), whose bytes rFabric never copies; a version without `step` in its metadata is skipped. A run imported before, by the W&B run id as `sourceId`, is updated: every field from W&B again.
+3. Before the import, say what it does: every finished run of the project becomes a TrainingRun of the workspace. Its W&B group names the Experiment (the project name for a run without a group), created when missing; name, config and tags come along, the summary becomes `metrics`, the full history becomes metric points; finished runs land `completed`; failed, crashed and killed runs land `failed`; runs still going are skipped. Each version of the run's `model` artifacts becomes a Checkpoint with an `objectUri` (the object in the user's own storage, else the W&B address), whose bytes rFabric never copies; a version without `step` in its metadata is skipped. A run imported before, by the W&B run id as `sourceId`, is updated: every field from W&B again.
 4. `integration-connections.import` with `pathParameters` `id` and body `workspaceId`, `project` answers 202 with an Operation. Follow `operations.get`: `subject` the project, `progress` `current` of `total` runs, and `progressDetails` `failedRuns`, each run not imported as `key` (the W&B run id, or `<run id>/<artifact name>:v<version>` for a checkpoint) and `reason` (`Run not finished`, `Checkpoint step missing`, or the refused row's message). It ends `succeeded` with `result` `imported`, `updated`, `failed`, or `failed` with `error` (`code`, `message` and the counts so far) when the connection was disabled, egress was refused or W&B stopped answering. Runs written before a failure stay; `operations.cancel` stops it the same way. An import again continues where runs are missing and updates the rest.
 5. Report the counts and every run not imported, with its reason. Imported runs carry `trackerRunUrl`, their W&B page.
 
@@ -227,11 +227,12 @@ A W&B project import keys each run by its W&B run id. To bring the same project 
 | media or output `failed` after completion | its bytes did not match `contentHash`, or a document broke its format (`failureReason` `invalid_document: <field>`) | fix the file, then create it again: a `failed` item is reopened with a new session |
 | `CONFLICT` (409), `reason` `dataset_version_not_ready` in `details` | a DatasetVersion's files are still being written | wait for `exportStatus` `completed` |
 | `CONFLICT` (409) on `checkpoints.create` | the run has not started, or was cancelled | report `running` first |
-| `VALIDATION_ERROR` (422), `code` `external_storage` in `details` | the Checkpoint was registered with `storageRef` | register another Checkpoint without it, and upload to that one |
+| `VALIDATION_ERROR` (422), `code` `external_storage` in `details` | the Checkpoint was registered with `objectUri` | register another Checkpoint without it, and upload to that one |
 | `already_verified` (409) | the bytes are verified and write-once | nothing to upload; register another Checkpoint to replace them |
 | `manifest_mismatch` (409) | an upload is in progress with a different manifest | resume with the original manifest, or abort its sessions and start again |
 | `VALIDATION_ERROR` (422) on an upload session's complete, `part_not_acknowledged` or `etag_mismatch` in the message | a part was not acknowledged after its PUT, or its `etag` differs from the acknowledged one | acknowledge the missing parts with the session's parts-acknowledge operation; send a mismatched part again, acknowledge it, then complete |
-| `checkpoint_not_downloadable` (409) | rFabric holds no verified bytes for this Checkpoint | finish steps 5 and 6 |
+| HTTP 403 from a grant URL | the URL expired (about an hour), or a header of the grant was not sent | the session's grant operation, then send with every header |
+| `checkpoints.files` lists a file with `downloadUrl` null | rFabric holds no bytes it can hand out for this Checkpoint: not uploaded yet, or `external` | finish steps 5 and 6; an `external` Checkpoint is read where it is |
 | `staleFlag` true on the run | no report for the stale interval | report the current status with `progress`; the flag clears |
 | 403 on `checkpoints.create` | the user lacks `training:checkpoint` (a member does) | an organization admin grants it, or an operator registers the Checkpoint |
 
@@ -240,7 +241,7 @@ A W&B project import keys each run by its W&B run id. To bring the same project 
 - [ ] `training-runs.get` shows the run `completed` or `failed` with `startedAt`, `completedAt` and the summary `metrics`.
 - [ ] `training-runs.list-metrics` returns the series the training code produced.
 - [ ] `checkpoints.get` shows `storageState` `verified` and a `contentHash`.
-- [ ] `checkpoints.download-url` lists every uploaded file.
+- [ ] `checkpoints.files` lists every uploaded file with its `sha256`.
 - [ ] The final report names the run, the Checkpoint, its `contentHash`, and where the exported record was saved if the user asked for one.
 - [ ] A W&B project import: `operations.get` shows `succeeded`, and the user heard `imported`, `updated`, `failed` and each run not imported.
 
@@ -262,7 +263,7 @@ A W&B project import keys each run by its W&B run id. To bring the same project 
 | Read media, run outputs | `rfabric training-run media ls <run-id>`, `rfabric training-run outputs ls <run-id>`, `rfabric training-run outputs download <run-id> --dir <dir>` |
 | Register a Checkpoint for upload | `rfabric checkpoint create --data '{"trainingRunId":"run_...","step":20000,"formatLabel":"safetensors"}'` |
 | Upload and wait for verification | `rfabric checkpoint upload <checkpoint-id> <dir> [--verify-timeout 30m]` |
-| Download | `rfabric checkpoint download <checkpoint-id> <dir>` |
+| List files, download | `rfabric checkpoint files <checkpoint-id> [--download <dir>] [--resume]`; `--download` writes each file to `<dir>/<relativePath>` and checks its size and SHA-256 |
 | Reproducibility record | `rfabric training-run reproducibility-export <run-id>` |
 | Full export | `rfabric api get /api/training-runs/<run-id>/export` |
 | Import finished runs | `rfabric training-run import --source-tracker <wandb or generic> --rows @rows.json [--workspace <workspace slug or id>]`; prints how many runs were imported and updated, and each failed row |

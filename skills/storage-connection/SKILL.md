@@ -10,7 +10,7 @@ The user ends up with a bucket rFabric can read, and write when they grant it, p
 
 - **ProviderCredential** (`pcred_...`): rFabric's access to one cloud account for one purpose, here `storage`. One credential serves every bucket of that account.
 - **StorageConnection** (`sc_...`): one bucket, or one folder of it (`prefix`), reached through one credential. `writable` says whether rFabric may also write there.
-- **Workspace data storage**: the setting `storage.dataStorageConnectionId` of an organization or workspace. Empty (the default) is rFabric storage; a storage connection id puts the workspace's results in that bucket.
+- **Workspace data storage**: the setting `storage.dataStorageConnectionId` of an organization or workspace. Empty (the default) is rFabric storage; a storage connection id puts every file the workspace produces from then on in that bucket.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -56,7 +56,7 @@ Further sections, each usable on its own: Use a bucket as data storage, Fix a fa
 | Google Cloud: service account key | workload identity federation is not allowed | a key file stored in rFabric, to rotate; uploaded in the rFabric app |
 | S3-compatible: access keys | always (the only method) | a key stored in rFabric; entered in the rFabric app |
 
-**Read only, or read and write.** Importing needs read only. rFabric writes to the bucket only when it is a workspace's data storage (Use a bucket as data storage), when a connected compute target keeps its task data there (`compute-setup`), or when files are created, moved or deleted through the connection. The quick-create stack and the workload identity script grant read only. Write access means the new data storage bucket, the hand-built role, access keys or an extra grant: see the cloud file. Verification proves it: `writable` is `true` only when every write probe passed.
+**Read only, or read and write.** Importing needs read only. rFabric writes to the bucket only when it is a workspace's data storage (Use a bucket as data storage), when an export job delivers its bundle there (`dataset-export`), or when files are created, moved or deleted through the connection. The quick-create stack and the workload identity script grant read only. Write access means the new data storage bucket, the hand-built role, access keys or an extra grant: see the cloud file. Verification proves it: `writable` is `true` only when every write probe passed.
 
 **Scope.** `ownerScope` `organization` (default, what the app creates): every workspace of the organization can use the credential and the connection. `workspace`: that workspace alone; a workspace-scoped connection needs a credential its workspace can use (its own or the organization's).
 
@@ -150,13 +150,13 @@ Final report: the credential id, the connection id, the bucket and folder, `stat
 
 ## Use a bucket as data storage
 
-Data storage is where rFabric writes the files of a workspace's compute work. Every compute attempt of the workspace (training, simulation, evaluation, enrichment, builds) writes under `<prefix>workspaces/<workspaceId>/` in the chosen bucket, and records where in its `storageConnectionId`; an attempt on a self-hosted pool keeps its files on that host. Uploads, imports, conversions and exports stay in rFabric storage. Evaluation evidence and the live view of such a workspace cannot be downloaded through rFabric yet: say so before the user chooses.
+Data storage is where rFabric writes every file a workspace produces: uploads until their import moves them, dataset files an import copies, recording originals of conversions, video renditions and clips, checkpoints, models, training outputs and media, artifact layers, evaluation evidence, session recordings, export bundles, and the files of every compute attempt on any compute target. Each lands in the folder of the record that owns it, `<prefix>workspaces/<workspaceId>/<record type>/<record id>/`, and the record names where (`objectUri`, `storageConnectionId`); the record's `files` operation lists and signs its files from there. A `link` import copies nothing: its files stay where they are. Session recordings of a workspace whose data storage is a Google Cloud bucket reached through workload identity are not recorded (`recordingFailureReason` says so): say so before the user chooses.
 
 1. **Pick the connection.** `workspaces-storage-connections.list` with the workspace id. Usable: `status` `verified`, `writable` `true`, `healthStatus` not `degraded`. For an organization value only connections with `ownerScope` `organization` count. None usable: give an existing bucket write access (the cloud file, then `storage-connections.verify` until `writable` is `true`), or set up a new data storage bucket ("New data storage bucket" in `aws.md` or `gcp.md`, then steps 3 to 5).
 2. **Check residency.** `compliance.list-residency-pin` with the scope (it needs `compliance:read`: owner or auditor). `pinned` `true`: the connection's `region` must be the pin's `cloudRegion`; otherwise the selection is refused with 422 `data_storage_region_mismatch` (`data-governance` owns the pin). Without the read, the write itself makes that check.
 3. **Before the change**, an organization `owner` or `admin` decides, and you tell them:
-   - It applies to new results only. Results already written stay where they are and stay readable.
-   - From this selection on, the connection's `prefix` and `endpoint` are fixed for good (its `usedAsDataStorageAt`), also after switching away; `name` and `credentialId` stay editable. Another folder later means a second connection. A connection a connected compute target keeps its task data in is fixed the same way once a task first ran there.
+   - It applies to new files only and moves nothing. Files already written stay where they are and stay readable there, as long as their connection works.
+   - From this selection on, the connection's `prefix` and `endpoint` are fixed for good (its `usedAsDataStorageAt`), also after switching away; `name` and `credentialId` stay editable. Another folder later means a second connection.
    - The connection cannot be revoked while an organization or workspace selects it.
    - When it stops being usable (revoked, not verified, read-only, degraded, or outside the residency region), the workspace's compute work fails. rFabric never falls back to rFabric storage.
    - An organization value applies to every workspace that sets none of its own.
@@ -200,7 +200,7 @@ The credential id and every connection on it stay the same.
 
 ## Revoke
 
-Say what stops before each call: imports from the bucket, datasets that read through it in place, and compute work of a workspace that uses it as data storage.
+Say what stops before each call: imports from the bucket, datasets that read through it in place, compute work of a workspace that uses it as data storage, and every file records keep in it (results written while it was data storage stay there and become unreadable).
 
 1. `storage-connections.delete` sets the connection `revoked`; it cannot be verified again. It is refused while dataset imports that are not cancelled or failed, or datasets linked to it, still use it (409 naming the count): the user decides what to cancel or delete first (`dataset-import`). It is also refused with 409 `data_storage_connection_in_use` while an organization or workspace selects it as data storage (`scopes` in `details`, each `scopeType` and `scopeId`): choose another data storage there first (Use a bucket as data storage).
 2. `provider-credentials.delete` sets the credential `revoked` and deletes its stored secret. It is refused with `reason` `credential_in_use` in `details` while a connection that is not revoked (`details.dependentConnections`) or a compute target (`details.dependentComputeTargets`) uses it.
@@ -240,9 +240,9 @@ Say what stops before each call: imports from the bucket, datasets that read thr
 
 ## Next
 
-- `dataset-import`: import recordings or datasets from the bucket, copied into rFabric or read in place; it also covers importing new data as it lands (bucket notifications).
+- `dataset-import`: import recordings or datasets from the bucket, copied into the workspace's data storage or read in place; it also covers importing new data as it lands (bucket notifications).
 - `recording-conversion`: convert a ROS 2 bag or MCAP recording that sits in the bucket.
-- `compute-setup`: run work in the same cloud account; a connected compute target needs a storage connection with write access. Its step 7 follows attempts and downloads their outputs.
+- `compute-setup`: run work in the same cloud account; its work is stored in the workspace's data storage. Its step 7 follows attempts and downloads their outputs.
 
 ## The rfabric CLI
 

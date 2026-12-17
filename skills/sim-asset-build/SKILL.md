@@ -119,7 +119,7 @@ Find the robot: `sim-assets.list` with `query` `{"workspaceId": "wks_...", "kind
 ```
 
 - `robotAssetVersionIds` has exactly one key per target format.
-- `request.referenceImageHashes` is optional: up to 8 images. Upload each first with `sim-asset-builds.reference-images` (`workspaceId`, the image's `sha256`, `size` in bytes, `contentType`) and send its bytes with the `upload` grant it returns; `upload` `null` means the image is already stored.
+- `request.referenceImageHashes` is optional: up to 8 images. Upload each first with `sim-asset-builds.reference-images` (`workspaceId`, the image's `sha256`, `size` in bytes, `crc32c`, `contentType`) and send its bytes with the `upload` grant it returns (`rfabric-basics`, Bytes); `upload` `null` means the image is already stored.
 - `builders` is optional: each builder the request omits is rFabric's platform builder image. Pass one only to try another builder image, pinned by digest (`repository@sha256:<64 hex>`).
 - Every budget counter is a hard limit checked before each step and each model call.
 

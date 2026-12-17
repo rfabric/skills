@@ -20,7 +20,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 4 | Preview the launch | agent | `training-orchestration.launch-templates-launch-preview`, `workspaces.compute-quota-usage` | none |
 | 5 | Launch | agent | `experiments.list`, `training-orchestration.launch-templates-launch` | none |
 | 6 | Follow the run | agent | `training-runs.get`, `training-runs.chart-metrics`, `compute-attempts.list`, `compute-attempts.logs`, `compute-attempts.system-metrics` | until `completed`, `failed` or `cancelled`; at most the runtime cap (24 hours unless the template sets one) |
-| 7 | Take the checkpoint and the outputs | agent | `checkpoints.list`, `checkpoints.download-url`, `training-runs.list-outputs`, `training-runs.outputs-download-url` | none |
+| 7 | Take the checkpoint and the outputs | agent | `checkpoints.list`, `checkpoints.files`, `training-runs.list-outputs`, `training-runs.outputs-download-url` | none |
 
 Steps 1 to 3 happen once per training command. A user who already has a LaunchTemplate starts at step 4. Training kept in a repository is a `training` entry of its rfabric.yaml instead of steps 2 and 3: read `rfabric-yaml.md` in this skill's directory.
 
@@ -191,7 +191,7 @@ Poll `training-runs.get` every 30 seconds.
 
 `checkpoints.list` with query `trainingRunId` (`sort` `step:desc`). `bestCheckpoint` on the run (`id`, `step`, `rule`, `value`) is the Checkpoint with the best `val_loss` by its direction (`rule` `best_val_loss`), else the best `loss` (`best_loss`), else the last one (`final`, `value` null); a tie keeps the earlier step.
 
-To get the files: `checkpoints.download-url` returns `files[]` (`relativePath`, `sizeBytes`, `sha256`, `url`) valid until `expiresAt`. A Checkpoint stored by an rFabric run is one tar archive. Tell the user the size, download, and compare the SHA-256.
+To get the files: `checkpoints.files` lists each file (`relativePath`, `sizeBytes`, `sha256`, where it is stored, and `downloadUrl`, a signed download valid for about an hour; null when rFabric cannot hand the file out). A Checkpoint stored by an rFabric run is one tar archive in the workspace's data storage. Tell the user the size, download, and compare the SHA-256. `training-runs.files` lists every file the run owns the same way: checkpoints, outputs and media.
 
 Run outputs are the files the training command wrote to its output directory, listed when the run ends: `training-runs.list-outputs` gives each `name`, `typeLabel` (declared by the training command, null when not), `sizeBytes`, `contentHash` and `status`; a `stored` one downloads through `training-runs.outputs-download-url`, and its SHA-256 must equal `contentHash`. A workspace may expire outputs after `training.runOutputRetentionDays`: an `expired` output keeps its record, not its bytes. Another run reads an output through `inputTrainingRunOutputIds` at launch.
 
@@ -237,7 +237,7 @@ Run outputs are the files the training command wrote to its output directory, li
 | `container_registry_not_connected`, `image_access_denied`, `image_not_found`, `image_platform_mismatch` (422) at the launch | on rFabric's pools and connected pools the training image check refused the launch: no connected container registry of the workspace or its organization serves the image's AWS account or Google Cloud project; the registry refuses the read; the image does not exist; or it is built for another platform than the pool's machines. The message names the image, the pool and the cause. Nothing was started | `training-image.md`, Where to push it; `compute-setup`, Container registry access; build for the platform the message names |
 | `UPSTREAM_ERROR` (502) at the launch | the image check could not complete | launch again: it is retryable; repeated: check the registry is reachable |
 | `VALIDATION_ERROR` (422), `reason` `target_unavailable` in `details` | the template's compute target is `disabled` or `failed` | `compute-setup` |
-| `training_image_required` (422) at the launch or preview | the template comes from an `rfabric.yaml` training and no published merge of its repository's default branch has built the training yet: such a launch runs the image of the newest one | merge the `rfabric.yaml` so CI builds it, then launch again |
+| `training_image_required` (422) at the launch or preview | the template comes from an rfabric.yaml training and no published merge of its repository's default branch has built the training yet: such a launch runs the image of the newest one | merge the rfabric.yaml so CI builds it, then launch again |
 | `launch_template_dataset_required`, `launch_template_reads_no_dataset` (422) | DatasetVersions missing, or given to a template that reads none | match the launch to the template's `datasetFormat` |
 | `dataset_format_mismatch` (422) | a DatasetVersion holds datasets in another format; `details` lists them | pick a version in the template's format |
 | `CONFLICT` (409), `reason` `dataset_version_not_ready` in `details` | the version's files are still being written | wait for `exportStatus` `completed` |
@@ -255,7 +255,7 @@ Run outputs are the files the training command wrote to its output directory, li
 | `CONFLICT` (409) or `NOT_FOUND` (404) on a launch with `resumeFromCheckpointId` | the Checkpoint's run has not ended yet, or the Checkpoint is not in this workspace | wait for the run to end (or cancel it); pick a Checkpoint of the workspace |
 | `run_output_unavailable` (422) | an id in `inputTrainingRunOutputIds` is not `stored`: `status` in `details` is `uploading`, `failed`, `expired` or `not_found` (unknown, or another workspace) | drop it, or pick a `stored` output |
 | `run_output_expired` (409) on a download | retention deleted the output's bytes | nothing to download; the run must produce it again |
-| `checkpoint_not_downloadable` (409) | rFabric holds no bytes for this Checkpoint | pick a Checkpoint with `storageState` `verified`, or one stored by an rFabric run |
+| `checkpoints.files` lists a file with `downloadUrl` null, or `rfabric checkpoint files --download` refuses the download | rFabric holds no bytes for this Checkpoint it can hand out | pick a Checkpoint with `storageState` `verified` |
 | `CONFLICT` (409) on cancel or retry | the run is already finished (cancel), or is not `failed` or `cancelled` (retry) | read the run's `status` |
 | `queued` for 15 minutes | no machine has taken the run | report it; check the pool and its target in `compute-setup` |
 | attempts fail before `running` with a pull error in the log, on a self-hosted pool | the worker cannot pull the training image from a registry other than rFabric's: a worker in a container has no plain `auths` entry for it in the Docker configuration mounted with `DOCKER_CONFIG` (a `docker login` on the host does not reach it); a worker run as a process: the Docker configuration of the user it runs as does not cover it | container: the user adds that entry and mounts it read-only; process: the user runs `docker login <registry>` as that user (`compute-setup`, Private images on a self-hosted pool); retry the run |
@@ -288,7 +288,8 @@ Run outputs are the files the training command wrote to its output directory, li
 | Follow | `rfabric training-run wait <run-id>`, `rfabric training-run get <run-id>` (also prints `trackerRunUrl` when the run has one, `metricSummaries` and `ingestionLimits`); a wait exits 0 completed, 40 cancelled, 50 failed, 60 when `--wait-timeout` ran out (the run goes on) |
 | Metrics | `rfabric training-run chart-metrics <run-id> --tier overview [--series <name>]` |
 | Training output, machine load | `rfabric compute-attempt ls -f computeTaskId=<task-id>`, `rfabric compute-attempt logs <attempt-id> --tail 200`, `rfabric compute-attempt system-metrics <attempt-id> [--node <n>] [--tier chart]` |
-| Checkpoints | `rfabric checkpoint ls -f trainingRunId=<run-id>`, `rfabric checkpoint download <checkpoint-id> <dir>` |
+| Checkpoints | `rfabric checkpoint ls -f trainingRunId=<run-id>`, `rfabric checkpoint files <checkpoint-id> [--download <dir>] [--resume]`; `--download` writes each file to `<dir>/<relativePath>` and checks its size and SHA-256 |
+| Every file of a run | `rfabric training-run files <run-id> [--download <dir>]` |
 | Run outputs, media | `rfabric training-run outputs ls <run-id>`, `rfabric training-run outputs download <run-id> --dir <dir>`; `rfabric training-run media ls <run-id> [--series <name>] [--step-from <step> --step-to <step>]`, `rfabric training-run media download <run-id> <media-id> [--dest <file>]`; a download whose SHA-256 does not match is deleted and exits 1 |
 | Cancel | `rfabric training-run cancel <run-id> --reason "..."` |
 | Retry, resume | `rfabric training-run retry <run-id> [--resume-from <checkpoint-id>]` |

@@ -5,7 +5,7 @@ Read this for step 4 of `compute-setup` when the user's machines should run in t
 Before the grant, have ready:
 
 - the region (an AWS region such as `eu-west-2`); a grant covers one region. Every grant has its own stack and role, named after its setup token (the first 8 characters of `externalId`), so several compute stacks (for several workspaces or organizations) can share one account and region;
-- a verified storage connection to an S3 bucket in the same account with `writable` `true` (`storage-connection`, write access on the hand-built role): the target keeps task inputs, outputs, checkpoints and logs there, unless the workspace has a data storage of its own, which wins; rFabric signs the workers' transfers with that connection's grant;
+- nothing for data: workers read inputs and write outputs and checkpoints in the workspace's data storage (rFabric storage, or the user's own bucket: `storage-connection`, Use a bucket as data storage) through URLs rFabric signs for each file; the stack grants them no bucket access;
 - a VPC in that region with private subnets that reach the internet through a NAT gateway: the stack asks for them and creates no network of its own;
 - rFabric's handler images need nothing from you: every job starts one, from rFabric's distribution registry, and rFabric grants this AWS account pull on them itself when the target is verified (the check `job_image_pull`), and removes the grant when the target is disabled or deleted. rFabric's own enrichment methods never run on these machines; they run on rFabric's pools.
 
@@ -23,16 +23,15 @@ Why: rFabric runs your training, simulation and enrichment jobs on AWS Batch in 
 3. Network: choose the VPC, and "Private subnets" with NAT egress. Workers take no inbound traffic; they call rFabric over HTTPS.
 4. Capacity: keep or change "GPU instance types" and "CPU instance types" (empty means no pool of that kind),
    and "Maximum vCPUs per compute environment" (default 256; your EC2 quota bounds it too).
-5. Data: "rFabric bucket" = <bucket of the storage connection>; keep "rFabric bucket prefix" (rfabric/) unless you use another.
-6. Tick the acknowledgement that AWS CloudFormation might create IAM resources with custom names.
-7. Choose "Create stack" and wait until the stack status is CREATE_COMPLETE.
+5. Tick the acknowledgement that AWS CloudFormation might create IAM resources with custom names.
+6. Choose "Create stack" and wait until the stack status is CREATE_COMPLETE.
 
 Creates, all in your account:
 - one IAM role, <aws.roleName>, that only rFabric's AWS account <aws.rfabricAccountId> can assume, and only with the External ID <externalId>.
   It can submit, describe and stop jobs on the Batch resources of this stack, read service quotas and read the worker log group. It cannot read your data.
 - AWS Batch compute environments (Spot and on-demand), job queues and job definitions for the instance types you chose. Idle capacity scales to zero.
   The job definitions mount the host Docker socket: training, simulation and enrichment run your training, policy, simulation and enrichment images as separate containers on the machine.
-- a worker role limited to the bucket prefix, with no registry permission, a security group with HTTPS-only egress, and a log group for worker logs (kept 30 days).
+- a worker job role with no permission (workers write every file through URLs rFabric signs), a security group with HTTPS-only egress, and a log group for worker logs (kept 30 days).
 Cost: you pay AWS for the instances while jobs run. Nothing runs while no rFabric task is waiting.
 Undo: delete the stack rFabric-Compute-<first 8 characters of externalId> (CloudFormation, region <region>). Running jobs stop; the role, queues and capacity are removed.
 
@@ -84,7 +83,6 @@ Training, simulation and enrichment need the host Docker socket, so a queue is p
   "organizationId": "org_...",
   "providerCredentialId": "pcred_...",
   "region": "<region>",
-  "storageConnectionId": "sc_...",
   "pools": [
     { "key": "<key of a discovered GPU pool>", "taskTypes": ["training.run"] },
     { "key": "<key of a discovered CPU pool>" }
@@ -95,7 +93,7 @@ Training, simulation and enrichment need the host Docker socket, so a queue is p
 - Omit a pool's `taskTypes`, `name` and `maxCapacity` to take what discovery proposed.
 - With `scope` `workspace`, add `workspaceId`.
 - Omit the target's `name` to take the default `aws-<region>-<first 8 characters of externalId>`, the same 8 characters as this grant's role and stack, so each grant in a region gets its own target. A `name` you pass is used as given and must be unique among the targets of its scope.
-- The credential and the storage connection must be usable from the target's scope and not revoked.
+- The credential must be usable from the target's scope and not revoked. A connect body with `storageConnectionId` is refused (422): the target's work is stored in the workspace's data storage.
 
 ## What the checks prove
 
@@ -109,7 +107,6 @@ Training, simulation and enrichment need the host Docker socket, so a queue is p
 | `batch_submit_dry` | it can submit a job (a zero-duration job is submitted and stopped at once) |
 | `pass_worker_role` | it may hand the worker role to jobs |
 | `read_quota` | it can read the account's service quotas |
-| `bucket_access` | the storage connection reaches the bucket |
 | `job_image_pull` | rFabric granted this account pull on its handler images; until it passes, jobs fail at the image pull |
 
 A failing check after a stack change: the user updates the stack, then `compute-targets.verify`.

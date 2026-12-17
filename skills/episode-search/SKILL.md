@@ -123,7 +123,7 @@ Tell the user that this ranking is approximate and covers only enriched episodes
 | what the episode is | `episodes.detail` | `episode`, `dataset`, `streams`, `qualityScores`, `annotations`, `interventions`, `lineage` |
 | what can be played | `episodes.playback-resources` | per stream: `rendition` and its `renditionStatus` (`ready`, `pending`, `failed`, `expired`), `source`, `channels`, `timeseries`; `clockSkewWarning`; `exposure` |
 | what happened when | `episodes.markers` | `markers` from `annotation`, `intervention`, `evaluation` and `custom` sources; `failedSources` lists sources that did not load |
-| where the raw files are | `episodes.files` | `storageConnectionId`, `prefix`, each stream's `objectUri` |
+| where the raw files are | `episodes.files` | per file `relativePath`, `sizeBytes`, `sha256`, where it is stored (`objectUri`, `storageConnectionId`) and `downloadUrl` |
 | processed outputs | `derived-assets.list` with `sourceEpisodeId` | `assetType`, `status` (`generating`, `ready`, `failed`, `expired`, `deleted`), `error` |
 | one stream in detail | `sensor-streams.get` | `modality`, `channels`, `motionStats`, `status`, `filesize`, `error` |
 | what enrichment wrote | `enrichment.coverage` with `episodeId`, then `enrichment.descriptions`, `enrichment.tags`, `enrichment.findings` | see `enrichment` |
@@ -174,6 +174,7 @@ To keep a question: `saved-lineage-queries.create` (`workspaceId`, `name`, `root
 | `VALIDATION_ERROR` (422) with message `space_not_text_capable` | the space has no text encoder | choose a space whose `textEncoder` is set, or anchor on an episode |
 | `VALIDATION_ERROR` (422) "Granularity not declared for this space" | the space has no vectors at that granularity | use one of `details.declaredGranularities` |
 | `VALIDATION_ERROR` (422) with message `clip_range_outside_episode`, `clip_stream_required_for_single_layout` or `clip_stream_not_playable` | the range exceeds the episode, or the stream is missing or not video | use a range inside the episode's `duration` and a video stream from `episodes.playback-resources` |
+| `VALIDATION_ERROR` (422) with message `clip_sources_too_large` (`requiredDiskGiB`, `maxDiskGiB` in `details`) | the source videos of the clip are too large for rFabric to render; no clip was created | a `single` clip of one camera instead of a `grid` |
 | 409 on `sensor-streams.video-url` | the stream's dataset is not published yet | wait for the dataset to finish processing |
 | 400 on `sensor-streams.video-url` | the stream is not a video stream | export numbers with `sensor-streams.timeseries-export` instead |
 | `renditionStatus` `failed` or `expired` | no playback rendition; the source may still play | `datasets.playback-health`, then `datasets.playback-health-reprocess` |
@@ -208,7 +209,7 @@ They need a signed-in CLI with the workspace set (`rfabric config set workspace 
 | Similar to an episode or moment | `rfabric embeddings query <episode-id> --space <name> [--frame-ms <ms> \| --range-ms <start>,<end>]` |
 | Inspect an episode | `rfabric data inspect <episode-id>` |
 | Open it in the app | `rfabric episode open <episode-id> [--at m:ss]` |
-| Extract and list clips | `rfabric episode clip create <episode-id> --start-ns <ns> --end-ns <ns> [--stream <stream-id>] [--layout single\|grid]`, `rfabric episode clip list <episode-id>` |
+| Extract and list clips | `rfabric episode clip create <episode-id> --start-ns <ns> --end-ns <ns> --stream <stream-id>` (layout `single`, the default) or `--layout grid`, `rfabric episode clip list <episode-id>` |
 | Add a custom marker | `rfabric episode events add <episode-id> <type> --label <label> --t-ns <ns>` |
 | Trace lineage | `rfabric lineage <entity-id> --direction up\|down [--summary] [--types episode,model] [--async --wait]` |
 | Re-run or export a saved lineage query | `rfabric saved-lineage-query run <id>`, `rfabric saved-lineage-query export <id> --format report --dest report.md` |

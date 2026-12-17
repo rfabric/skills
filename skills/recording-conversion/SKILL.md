@@ -44,11 +44,11 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 
 ## Decisions
 
-**Copy or link**, for a recording in a bucket (`mode` of the source). A local upload is always `copy`.
+**Copy or link**, for a recording in a bucket (`materializationMode` of the source). A local upload is always `copy`: its files move from the upload group to the conversion job when it is submitted.
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| `copy` (recommended) | the originals should stay available whatever happens to the bucket | rFabric keeps its own copy of the original bytes under the workspace's retention; deleting the source later does not remove it; uses workspace storage for the whole recording |
+| `copy` (recommended) | the originals should stay available whatever happens to the bucket | rFabric keeps its own copy of the original bytes with the conversion job in the workspace's data storage, under the workspace's retention; deleting the source later does not remove it; uses workspace storage for the whole recording |
 | `link` | the originals must stay only in the user's bucket | rFabric keeps the object coordinates and identities only; the converted Dataset stays usable, but retry, rerun and download of originals fail once the objects change or access ends |
 
 **Mapping**
@@ -68,9 +68,7 @@ Run the standard mapping first unless a template for these recordings exists: th
 | `split_by_time_gap` | a new Episode after each silence longer than the gap | `gapNs` |
 | `split_by_duration` | Episodes of a fixed length | `durationNs` |
 | `split_by_marker` | a new Episode at each message of one channel | `sourceChannel`, `sourceSchemaId` |
-| `episode_manifest` | exactly the ranges the user names; samples outside are excluded and counted | `ranges` (`name`, `startNs`, `endNs`; inclusive, not overlapping) |
-
-Nanosecond values are strings.
+| `episode_manifest` | exactly the ranges the user names; samples outside are excluded and counted | `ranges` (`name`, `startNs`, `endNs`; inclusive, not overlapping). Nanosecond values are strings |
 
 ## Steps
 
@@ -91,15 +89,15 @@ The inventory is the list of the recording's files (`members`), each with a `rol
 
 **Standalone MCAP.** Exactly one member, the `.mcap` file, `role` `data`, no metadata. Its topics cannot be listed before conversion: say so, and that the mapping report names every channel afterwards.
 
-**Sizes.** Local: measure every file (the rFabric agent calls `rfabric_upload` with only `path`: `size`, `sha256`). Bucket: `storage-connections.list-objects` under the folder, level by level, gives each file's `size`; send no `sha256`.
+**Sizes.** Local: measure every file (the rFabric agent calls `rfabric_upload` with only `path`: `size`, `sha256`, `crc32c`). Bucket: `storage-connections.list-objects` under the folder, level by level, gives each file's `size`; send no `sha256`.
 
 Tell the user before any change: kind, number of parts, total size, the topics (bag), and which message types have a standard mapping. Those are Imu, JointState, Image, CompressedImage, PointCloud2, LaserScan, TFMessage, PoseStamped, PoseWithCovarianceStamped, Odometry, TwistStamped, NavSatFix, BatteryState, WrenchStamped, DiagnosticArray, Temperature, FluidPressure, Range and MagneticField. Every other type is kept opaque unless a template assigns it.
 
 ### 2. Local recording: upload the files
 
-Follow `dataset-upload` steps 2 to 4 with these values: `datasetFormat` `ros2_bag` or `mcap`, `fileName` the member's relative path, one `clientGroupId` for the recording, `expectedMemberCount` the number of members (1 for a standalone MCAP), no `provenanceEnvelope`. The permission, the approvals and the resume rules of `dataset-upload` apply. For a file of several GB, raise `partSizeBytes` as described there, or use the CLI, which uploads and submits in one command (The rfabric CLI).
+Follow `dataset-upload` steps 2 to 4 with these values: `datasetFormat` `ros2_bag` or `mcap`, `fileName` the member's relative path, one `clientGroupId` for the recording, `expectedMemberCount` the number of members (1 for a standalone MCAP), no `provenanceEnvelope`. The permission, the approvals and the resume rules of `dataset-upload` apply. For files of several GB, prefer the CLI, which uploads and submits in one command (The rfabric CLI).
 
-Done when `upload-groups.get` shows `status` `complete`. Its `datasetImportId` stays null: a recording starts no import, the conversion is submitted in step 4. Keep the `uploadGroupId`.
+Done when `upload-groups.get` shows `status` `complete`. Its `datasetImportId` stays null: a recording starts no import, the conversion is submitted in step 4. Keep the `uploadGroupId`, and submit soon: uploaded files that nothing converts are deleted 7 days after their upload group ends.
 
 ### 3. Find the converter
 
@@ -117,7 +115,7 @@ Done when `upload-groups.get` shows `status` `complete`. Its `datasetImportId` s
   "converterVersion": "1.0.0",
   "sourceLocation": {
     "kind": "ros2_bag",
-    "mode": "copy",
+    "materializationMode": "copy",
     "uploadGroupId": "ugrp_...",
     "metadata": {
       "dialect": "9",
@@ -136,7 +134,7 @@ Done when `upload-groups.get` shows `status` `complete`. Its `datasetImportId` s
 
 - `sourceFormat` equals `kind`: `ros2_bag` or `mcap`.
 - `metadata` only for a bag: `dialect` is `version` as text, `storageIdentifier` is `storage_identifier`, `relativeFilePaths` is `relative_file_paths` in the same order. For `mcap` leave it out.
-- Bucket source: `storageConnectionId` and `rootKey` (the folder's key without leading or trailing `/`; leave out for a recording at the connection's root) instead of `uploadGroupId`, and `mode` `copy` or `link`.
+- Bucket source: `storageConnectionId` and `rootKey` (the folder's key without leading or trailing `/`; leave out for a recording at the connection's root) instead of `uploadGroupId`, and `materializationMode` `copy` or `link`.
 - `sizeBytes` is a string. `relativePath` is relative to the recording's folder.
 - A template: `mappingTemplateId` and `mappingTemplateVersion`, always both.
 
@@ -145,13 +143,13 @@ An uploaded standalone MCAP has this `sourceLocation` (and `sourceFormat` `mcap`
 ```json
 {
   "kind": "mcap",
-  "mode": "copy",
+  "materializationMode": "copy",
   "uploadGroupId": "ugrp_...",
   "members": [{ "relativePath": "run-42.mcap", "role": "data", "sizeBytes": "1073741824", "sha256": "<hex>" }]
 }
 ```
 
-The call returns an Operation (`op_...`) that verifies the source before a job exists: every member is read and checked against the inventory; `copy` from a bucket copies the bytes now. Poll `operations.get` until `succeeded`; `conversionJobId` is in its `result`. A failed verification is the Operation's `error` (`code`, `message`, and the member in `details`).
+The call returns an Operation (`op_...`) that verifies the source before a job exists: every member is read and checked against the inventory; `copy` from a bucket copies the bytes now, and an uploaded recording moves from its upload group to the job (`managedLocation` in the job's `sourceLocation` names that folder). An upload converts once: convert it again through that job ("Retry or cancel", "Fix the mapping and rerun"), not a new submission. Poll `operations.get` until `succeeded`; `conversionJobId` is in its `result`. A failed verification is the Operation's `error` (`code`, `message`, and the member in `details`).
 
 The same recording with the same configuration returns the job that already exists instead of converting twice, unless that job `failed` or was `cancelled`.
 
@@ -225,7 +223,7 @@ A damaged recording, an assigned channel that cannot be read, or an episode cut 
 
 **Salvage**, three calls:
 
-1. `conversion-jobs.create` with the quarantined job's source (its `sourceLocation`: `kind`, `mode`, source ids, `rootKey`, `metadata`, and per member `relativePath`, `role`, `sizeBytes`, `sha256`), the same converter and template, `parentConversionJobId` the quarantined job, and `segmentationConfig` `{"mode": "episode_manifest", "ranges": [...]}` with the ranges the user picked from `intactRanges`. Use them as given: a range that reaches into the damage fails by name.
+1. `conversion-jobs.create` with the quarantined job's source (its `sourceLocation`: `kind`, `materializationMode`, source ids, `rootKey`, `metadata`, and per member `relativePath`, `role`, `sizeBytes`, `sha256`), the same converter and template, `parentConversionJobId` the quarantined job, and `segmentationConfig` `{"mode": "episode_manifest", "ranges": [...]}` with the ranges the user picked from `intactRanges`. Use them as given: a range that reaches into the damage fails by name.
 2. Follow the new job to `completed` (step 5).
 3. `import-quarantines.salvage` with `salvageReport` (`conversionJobId` the new job, `selectedRanges` the same ranges, `excludedRanges` the ranges left out, or an empty list) and `resolvedDatasetId` the new job's `producedDatasetId`. The quarantine becomes `salvaged`.
 
@@ -263,6 +261,7 @@ Joint names that differ need a JointMapping (`jmap_...`). Each entry repeats the
 | Operation `failed`, `Recording member size changed`, `Recording checksum does not match original bytes` or `Missing recording member` | the files changed after the inventory was built, or one is missing | build the inventory again and submit again |
 | Operation `failed`, `Consistent source reads are unavailable; upload a managed copy` | the bucket gives rFabric no way to tell that an object stayed unchanged between reads (`memberPath` in `details`) | upload the recording from this machine instead (step 2), after the user downloaded it |
 | Operation `failed`, code `source_verification_failed` | the source could not be read | check the connection (`storage-connection`), then submit again |
+| Operation `failed`, `The uploaded original could not be moved to its conversion job`, `reason` `source_unavailable` in `details` | the upload was already moved to an earlier conversion job, or its files were deleted | retry or remap that earlier job ("Retry or cancel", "Fix the mapping and rerun"); deleted files: upload again |
 | 409 on retry, `Only unsuccessful terminal attempts may be retried` | the job is running or completed | nothing to retry |
 | 409 on cancel, `is already` a final status | the job already ended | read its status |
 | Job `quarantined`, `code` `assignment_encoding_unsupported` in `diagnostics` | the template assigns a channel whose message encoding cannot be decoded | remove that assignment in a new template version and convert again (Quarantined recordings) |
@@ -286,12 +285,12 @@ Joint names that differ need a JointMapping (`jmap_...`). Each entry repeats the
 
 ## The rfabric CLI
 
-The CLI builds the inventory, uploads local files and submits in one command: prefer it for a recording of many files or many GB. With a shell, run it yourself after the user approves; without one, hand it over as a "Your turn" block.
+The CLI builds the inventory, uploads local files and submits in one command: prefer it for a recording of many files or many GB. Uploaded files that nothing converts are deleted 7 days after their upload group ends. With a shell, run it yourself after the user approves; without one, hand it over as a "Your turn" block.
 
 | Step | CLI |
 | --- | --- |
 | Convert a local bag or MCAP | `rfabric conversion-job submit --workspace <workspace> --dir <bag-dir> --wait`, `rfabric conversion-job submit --workspace <workspace> --file <file.mcap> --wait` |
-| Convert from a bucket | `rfabric conversion-job submit --workspace <workspace> --storage-connection <connection-id> --root-key <folder> --mode copy` |
+| Convert from a bucket | `rfabric conversion-job submit --workspace <workspace> --storage-connection <connection-id> --root-key <folder> --materialization-mode copy` |
 | Segmentation, template | `--segmentation '{"mode":"split_by_time_gap","gapNs":"2000000000"}'`, `--mapping-template <template-id> --mapping-template-version <version>` |
 | Follow, retry, cancel | `rfabric conversion-job watch <job-id>`, `rfabric conversion-job retry <job-id> --wait`, `rfabric conversion-job cancel <job-id> --reason <text>` |
 | Mapping report | `rfabric conversion-job report <job-id>`, `rfabric mapping-report by-dataset <dataset-id>` |
