@@ -119,7 +119,7 @@ Two more settings bound conversations: `voice.maxDurationS` (the longest convers
 ```
 
 - `instructions` (1 to 32,000 characters) may use `{{robot.name}}`, `{{robot.model}}`, `{{robot.serialNumber}}`, `{{robot.description}}` and `{{robot.tags}}`, filled from the robot when a conversation starts; any other `{{...}}` is refused.
-- `greeting`: spoken first, unless the person already started speaking; null for none.
+- `greeting`: spoken first, unless the person already started speaking; null for none. It may use the same `{{robot.*}}` variables as `instructions`.
 - `idleTimeoutS` (5 to 300): silence that ends the conversation. `maxDurationS` (at least 30): its longest length.
 - `models`: per stage `{model, options}`, `voice` on the text-to-speech and realtime models, and `fallbacks` per stage, tried in order when a model fails.
 - `turnHandling`: `detection` `model` (default) or `vad`, `minEndpointingDelayMs` and `maxEndpointingDelayMs` (the pause that ends a person's turn; 500 and 3000), `interruptible`.
