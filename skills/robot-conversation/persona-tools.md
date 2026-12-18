@@ -48,8 +48,10 @@ Say this before any of them: **everyone within earshot of the robot can use what
 | `mode` | The model gets | Needs |
 | --- | --- | --- |
 | `off` (default) | no camera | nothing |
-| `turn` | the newest frame of the camera with each thing a person says | `camera` |
+| `turn` | the newest frame of the camera with each thing a person says | `camera`, and `pipeline` `cascaded` or a `realtime` model whose catalog entry has `video` true; else 422 `persona_vision_unsupported` |
 | `live` | live video of the camera | `camera`, `pipeline` `realtime`, and a `realtime` model whose catalog entry has `video` true (`model-call-catalog.list`); else 422 `persona_vision_unsupported` |
+
+No realtime model of the catalog takes video today: a persona that should see uses `pipeline` `cascaded` with `turn`.
 
 The camera name must match on both sides, or the conversation does not start:
 
