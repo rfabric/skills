@@ -85,10 +85,9 @@ Your turn - rFabric app
 Why: your organization is created with you as its owner, which only you can do while signed in.
 
 1. Open https://app.rfabric.io and sign in. A new account lands on "Create your organization".
-2. Organization name: your company or team.
-3. URL slug: lowercase letters, numbers and dashes. It appears in every link.
-4. First workspace: where your team starts; more can be added later.
-5. Choose "Continue".
+2. Check Organization name, Organization URL and First workspace. You can edit the suggestions.
+3. Choose "Create organization" for the optional setup guide, or "Create & skip setup" to open the workspace directly.
+4. You can skip any step and return from Help > Setup guide. "Skip for now" before creation creates nothing.
 
 Creates: one organization, one billing account, one workspace.
 Bring back: tell me when you see the workspace.
