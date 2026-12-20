@@ -18,6 +18,7 @@ The user ends up with an inventory that answers "what robots do we have, where a
 | Task | `tsk_...` | one unit of work; tasks nest into a tree |
 | MissionTask | `mtk_...` | one task at one position in one mission |
 | RobotMissionCapability, RobotTaskCapability | `rmc_...`, `rtc_...` | a statement that a robot can do a mission or a task, with a proficiency |
+| CapabilityPromotionProposal | `cpp_...` | proposed promotion or demotion based on one evaluation report |
 | FleetSavedView | `fsv_...` | a saved robot selection (a scope expression) with its columns |
 | FleetBulkOperation | `fbo_...` | one change applied to every robot of a selection, previewed first |
 | CalibrationRecord | `cal_...` | camera intrinsics, extrinsics or mounting for a dataset or one episode |
@@ -34,7 +35,7 @@ Step 1 always. Then only the steps the request needs, in this order (a later ste
 | 2 | Sites and fleets | agent | `sites.create`, `fleets.create`, `fleets.update`, `robots.placement` | none |
 | 3 | Memberships: join, move, leave | agent | `fleet-memberships.create`, `fleet-memberships.end-active` | none |
 | 4 | Devices and swaps | agent | `devices.list`, `devices.create`, `devices.replace` | none |
-| 5 | Missions and the task tree | agent | `tasks.create`, `tasks.reorder`, `missions.create`, `mission-tasks.create`, `mission-tasks.reorder` | none |
+| 5 | Missions and the task tree | agent | `tasks.create`, `tasks.move`, `missions.create`, `mission-tasks.create`, `mission-tasks.reorder` | none |
 | 6 | Capabilities | agent | `robot-task-capabilities.create`, `robot-mission-capabilities.create` | none |
 | 7 | Saved fleet views | agent | `robots.resolve`, `fleet-saved-views.create` | none |
 | 8 | Bulk change with preview | agent, user confirms the preview | `fleet-bulk-operations.preview`, `fleet-bulk-operations.execute` | the user's go-ahead; the change is applied within the call |
@@ -102,14 +103,20 @@ Prefer leave over `fleet-memberships.delete`: leaving keeps the record that the 
 
 ### 5. Missions and the task tree
 
-Missions and tasks are definitions of work, not executions: nothing runs when you create them.
+**Tasks** and **Missions** are the first two sidebar destinations. They define work, not executions. Each detail page combines editing and evidence.
 
-1. Tasks first. `tasks.create`: `workspaceId`, `name`, `slug`, and `parentTaskId` for a child. `tasks.list` with `parentTaskId` reads one level.
-2. Order siblings with `tasks.reorder`: `workspaceId`, `parentTaskId` (null for the top level) and `orderedIds`, every sibling id in the wanted order.
+1. Tasks first. `tasks.create`: `workspaceId`, `name`, `slug`, and `parentTaskId` for a child. `tasks.list` with `parentTaskId` reads one level. Omit `position` to append or pass a zero-based insertion position.
+2. `tasks.move` takes the Task id and body `parentTaskId` (null for top level), `position` (zero-based, clamped to the end). Use it for sibling reorder, indent, outdent or moving a subtree. Never send these fields to `tasks.update`.
 3. `missions.create`: `workspaceId`, `name`, `slug`.
-4. Compose: `mission-tasks.create` with `missionId`, `taskId` per task, then `mission-tasks.reorder` with `missionId` and `orderedIds`, the MissionTask ids (`mtk_...`, not task ids) in order.
+4. Compose: `mission-tasks.create` with `missionId`, `taskId` per task, then `mission-tasks.reorder` with `missionId` and `orderedIds`, the MissionTask ids (`mtk_...`, not task ids) in order. A Mission can be empty. A repeated Task returns 409. Remove a membership with `mission-tasks.delete`; it leaves the Task intact.
 
-Show the resulting tree as an indented list. Agree on names before creating: datasets, training runs, evaluation scenarios and collection campaigns refer to these ids, so renaming is cheap (`tasks.update`) but splitting a task later is not. `missions.delete` and `tasks.delete` are soft: `missions.restore` and `tasks.restore` bring one back.
+Read `tasks.coverage` and `missions.coverage` with `workspaceId` and optional `projectId` for complete libraries. Show the Task tree using `depth`; `direct` counts only that Task, `inclusive` counts distinct records across the subtree. Never add child counts to inclusive counts.
+
+Open `tasks.evidence` or `missions.evidence` by id. Report gaps, `newestResult` and `nextStep` when present. For either target, `criteria_differs` flags a mismatch. Follow `review_criteria_difference` by reading `criteriaDifferences` before drafting another version. Compare Task names at publication with current names, not stage labels.
+
+Task and Mission coverage, evidence and capability history exclude restricted reports without `evaluationDefinition:publish`. Use the newest visible result; a missing result does not prove no evaluation ran. For Task robot counts, group `rows` under `robots` by `proficiency`. Null stage counts mean no counted stage evidence, not zero successes.
+
+For Mission readiness, use `meets_success_floor`: only a passing recorded blocking gate counts. Never infer it by comparing the displayed rate and threshold. Read `missionResults` on a visible report for per-Task results, retries, recovery and interventions. Use the report's `firstFailedTaskDistribution` and `safetyViolations` for first failures and safety.
 
 ### 6. Capabilities
 
@@ -121,7 +128,18 @@ Show the resulting tree as an indented list. Agree on names before creating: dat
 | `validated` | shown to work |
 | `certified` | approved for this work |
 
-The order is `experimental` < `validated` < `certified`. A capability is the user's statement; rFabric does not derive it from evaluations. Ask for the level, do not guess it. Change it with `robot-task-capabilities.update` or `robot-mission-capabilities.update`.
+Ask for proficiency; never infer it. Both create and update accept an optional nonempty `reason`. Use `robot-task-capabilities.update` or `robot-mission-capabilities.update` on the active interval. Changing proficiency closes that interval and opens another. Read back with `active=true` on the corresponding list; `active=false` selects closed intervals.
+
+**Robots > Capabilities**:
+
+- `robots.capability-matrix`: send `workspaceId`, optionally `fleetId`, `siteId` (active robot placement, not fleet site), `robotType`, repeated `taskId` or `missionId`. Default columns: top-level Tasks and all Missions. `minProficiency` must hold in every column; `missing=true` finds any missing declaration. Mission cells show `capabilityCoverage`: `coveredTasks`, `totalTasks`, `missingTaskIds`. This calculation never declares Mission proficiency.
+- `robots.capability-history`: robot id and exactly one of `taskId`, `missionId`. Show declaration intervals, proposals and up to ten visible results involving that robot.
+
+**Evaluation-backed changes**:
+
+1. `capability-promotion-proposals.create`: `workspaceId`, `robotId`, exactly one of `taskId`, `missionId`, `proposedProficiency` and `evaluationReportId`. The report protocol must target that work. A report alone never creates a proposal or changes proficiency. A 403 with `evaluationJobId` in `details` means the report is restricted. Ask someone with result access to review it.
+2. `capability-promotion-proposals.list` with `state=pending`, then `capability-promotion-proposals.get`. Show `currentProficiency`, `direction` and `proposedProficiency`. If `evaluation` is null, say "results restricted"; this also applies to proposals in capability history. Otherwise show `conditions`, including the executed mode in words. Ask for a decision.
+3. Only `capability-promotion-proposals.approve` writes proficiency from evaluation evidence (`applied`). `capability-promotion-proposals.dismiss` requires `reason` and leaves proficiency unchanged (`dismissed`).
 
 ### 7. Saved fleet views
 
@@ -188,7 +206,14 @@ Calibration records attach camera calibration to data. `calibration-records.crea
 | `409` on a create | the record exists already: the robot is a current member of that fleet, or the `slug` is taken in the workspace | list first and reuse it |
 | `fleet-memberships.end-active` `404` | the robot has no current membership in that fleet | read `fleet-memberships.list` with `robotId` |
 | `devices.replace` `409` | the device is already retired, or sits on no robot | read the device; attach it with `devices.update` and `robotId` first |
-| `tasks.reorder` or `mission-tasks.reorder` `422` | `orderedIds` is not exactly the set of siblings | read the level again and send every id once |
+| `tasks.move` 422 | cycle or parent in another workspace | select a valid parent outside the subtree |
+| `tasks.delete` 409 | `references` in the error details name blockers | show those names and the informational `criteria` list; do not remove links without approval |
+| `mission-tasks.reorder` 422 | incomplete or invalid `orderedIds` | read memberships and send every membership id once |
+| Declaration 409 `capability_already_declared` or `capability_interval_closed` | wrong interval | read the active declaration before changing it |
+| 422 `workspace_mismatch` or `unknown_column` | unrelated targets or invalid matrix columns | check the workspace and ids |
+| Proposal 422 `target_required`, `report_target_mismatch` or `proficiency_unchanged` | invalid target, report or level | select one matching target and a different level |
+| `capability-promotion-proposals.create` 404 or 403 | 404: the report is not in this workspace; 403 with `details.evaluationJobId`: the report's results are restricted and the user lacks `evaluationDefinition.publish` | pick a report of this workspace; for 403, say "results restricted" and ask someone who publishes evaluation definitions |
+| Proposal 409 `proposal_not_pending` or `proposal_stale` | resolved or changed proficiency | read history again; stale approval records `stale`, never retry it |
 | `robots.resolve` or a preview `422`, unknown robot ids | the scope names robots outside the workspace | the ids are in `details.robotIds`; remove them |
 | A selection is smaller than expected | keys combine with AND, and only `active` robots match by default | drop a key, or pass `filters.lifecycleStates` to `robots.resolve`. A bulk change always takes `active` robots only: change the others one by one (`robots.update` for tags) |
 | `fleet-bulk-operations.preview` `409` | a bulk move into `maintenance` | use `robot-maintenance` |
@@ -224,5 +249,8 @@ Calibration records attach camera calibration to data. `calibration-records.crea
 | Devices | `rfabric device ls`, `rfabric device create --data @device.json` |
 | Tasks, missions | `rfabric task create --field name=<name> --field slug=<slug>`, `rfabric mission create --field name=<name> --field slug=<slug>`, `rfabric mission-task create --field missionId=<mission-id> --field taskId=<task-id>` |
 | Capabilities | `rfabric robot-task-capability create --field robotId=<robot-id> --field taskId=<task-id> --field proficiency=validated` |
+| Move and review | `rfabric task move <task-id> --parent none --position 0`, `rfabric task coverage`, `rfabric task evidence <task-id>`, `rfabric mission coverage`, `rfabric mission evidence <mission-id>` |
+| Review declarations | `rfabric robot capability-matrix --missing`, `rfabric robot capability-history <robot-id> --task-id <task-id>` |
+| Decide a proposal | `rfabric capability-promotion-proposal approve <proposal-id>` or `rfabric capability-promotion-proposal dismiss <proposal-id> --reason "Insufficient evidence"` |
 | Calibration | `rfabric calibration-record create --data @calibration.json` |
 | Saved view, bulk change, report | `rfabric api post /api/fleet-saved-views --data @view.json`, `rfabric api post /api/fleet-bulk-operations/preview --data @change.json`, `rfabric api post /api/fleet-reports/run --data @report.json` |

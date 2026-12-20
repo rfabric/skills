@@ -95,6 +95,18 @@ Put the choices of Decisions and the open inputs of "Ask the user" to the user i
 
 **Clone** `evaluation-protocols.clone` with body `{"workspaceId": "wks_..."}` returns a draft protocol in the workspace. It also copies the protocol's criteria, scenario and metrics into the workspace, with the same slug, version and status, and points the draft at the copies. To change a copied criteria, scenario or metric: create a draft version of the copy (step 8), edit it, then set the protocol draft's `criteriaId` and `criteriaVersion` (or `scenarioId` and `scenarioVersion`, or `metricRefs`) to it with `evaluation-protocols.update`.
 
+**Derive criteria** before creating or editing a draft. Filter `evaluation-criteria.list` and `evaluation-protocols.list` by `taskId` or `missionId`. `evaluation-criteria.draft-structure` returns editable `stages` and `graph` without saving:
+
+- `targetType: task`, `taskId` and `stagesFrom`: send `direct_subtasks` for one level, `leaf_subtasks` for leaves, `chosen_subtasks` with `taskIds` for a selection, or `final_outcome` for `stages: []`. For final outcome only, define goal predicates and grade the whole run.
+- Generated stages follow tree order, with even weights, `taskRef` (Task id), `description` for the grader and null `successCondition`. Saving rejects duplicate references, non-descendants and selecting an ancestor with its descendant (422). A manual stage can omit `taskRef`.
+- `targetType: mission`, `missionId`: required nodes follow the sequence, with a Task id in each `taskRef` and edges connecting consecutive nodes. Publish rejects references to missing or out-of-workspace Tasks (409). Every Mission protocol pins `human_intervention_count`; the service adds the standard metric if omitted. A successful Task can still have a safety violation: each attempt with `safetyPass: false` contributes one. A second pin for that slug returns 422 (`duplicate_metric_pin`). Keep exactly one pin.
+- To retain matching stage keys and rules or node keys and required flags, supply `carryFromCriteriaId` for the same target. Match on `taskRef`, never a display name.
+- When the structure differs, send the derived `stages` for a Task or `graph` for a Mission in the body of `evaluation-criteria.create-versions` on the published criteria id. Use `stages: []` for final outcome only. Without a body the service copies and validates the published structure; references to deleted or moved-out subtasks fail with 422 before you can edit the draft.
+
+**Preview Mission scoring** with `evaluation-criteria.mission-score-preview`: `graph`, `recoveryPolicy`, `successPolicy`, `failurePolicy` (null for absent policies) and ordered `attempts` with `taskKey` and `success`. Check `chainResults`, `runScore` and `firstFailedTaskKey`. For 422 `details.reason: unknown_task`, use graph node keys, not Task ids. Preview writes no verdict. With `abortOnSafetyViolation` enabled in `failurePolicy`, no retry after an unsafe attempt counts, even with retry budget left.
+
+CLI: `rfabric evaluation-criteria draft-structure --task-id <task-id>` or `rfabric evaluation-criteria draft-structure --mission-id <mission-id>`. Preview with `rfabric evaluation-criteria mission-score-preview --file preview.yaml`. To create a version with replacement `stages` or `graph`, use `rfabric evaluation-criteria versions <id> --file structure.yaml` (JSON or YAML; `-` reads stdin).
+
 **Create** in dependency order: metrics, criteria, scenario, protocol. Every create needs `workspaceId`. A protocol body:
 
 ```json
@@ -127,7 +139,7 @@ Rules that are easy to miss:
 - `stoppingRule` `confidence` or `sequential` needs `targetCiHalfWidth`; `fixed` runs every run.
 - `tierRuns` names tiers of the pinned scenario and never exceeds `maxRuns`.
 - A scenario variable with `sampling` `grid` walks every combination and repeats: make `maxRuns` a multiple of the number of combinations.
-- Criteria `stages`: unique `stageKey` and `order`; the `progressWeight` values sum to 1.0. Use `successCondition` `"true"` for a stage a person judges.
+- Criteria `stages`: unique `stageKey` and `order`; the `progressWeight` values sum to 1.0. Use `successCondition` `"true"` for a stage a person judges. A null rule is draft-only: publish returns 409 `stage_has_no_rule` with `stageKey`. Supply the actual rule, not a placeholder.
 - `criteriaClass` is `performance` or `safety` and cannot change after publish.
 - Scenario `setupInstructions` are the steps a person confirms before each by-hand run. Write them so an operator can follow them at the bench.
 - A `scripted` protocol run by hand is graded from the facts the person reports after the rollout: keep every `state` path the criteria read answerable by someone who watched (placed or not, a count, a time).
