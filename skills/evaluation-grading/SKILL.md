@@ -190,7 +190,7 @@ For runs that have evidence to judge from (replay or simulation runs of a human-
 | `requiredVerdicts`, `verdictsSoFar` | how many independent verdicts the run needs, and has |
 | `needsAdjudication` | `true`: graders disagreed; the next verdict decides (step 8) |
 
-- Stages and failure categories are not in the context. Read them from the criteria: `evaluation-protocols.get` with the run's `protocolId`, then `evaluation-criteria.get` with its `criteriaId`: `stages` (`stageKey`, `order`, `name`), `failureCategories`, `safetyConstraints`.
+- Stages and failure categories are not in the context. Read them from the criteria: `evaluation-protocols.get` with the run's `protocolId`, then `evaluation-criteria.get` with its `criteriaId`: `stages` (`stageKey`, `order`, `name`, `description`, `taskRef`), `failureCategories`, `safetyConstraints`. Use `description` to explain the judgment. `taskRef` links to the Task; submit the published `stageKey`, never the Task id or a name from the live hierarchy.
 - Under a blind protocol do not look for the subject and do not tell the user which model it is, even when you know. Blinding is there to keep the judgment unbiased.
 - The run's `environmentInstance` and `setupInstructions` say which condition it ran under.
 
@@ -213,7 +213,7 @@ Then I: read the verdict back to you and record it once you confirm. It cannot b
 ```
 
 - To hand over a file in place of the link: `evaluation-runs.evidence-download-url` (`pathParameters` `id`, `evidenceId`) returns a `url` valid for 15 minutes (`expiresAt`); download it as `rfabric-basics` describes and say where it is. Give the size first for a large file. Each download is recorded in the audit log.
-- The categories offered are the criteria's `failureCategories`; the stages are its `stages` in `order`. For a criteria without stages ask only: success or failure.
+- Offer the published `failureCategories` and stages in `order`. For **Final outcome only** (`stages: []` without a Mission graph), ask for the whole-run verdict. A Mission graph is scored from attempts, not manual subtask marks. Use `evaluation-criteria.mission-score-preview` to check examples without recording a grade (`evaluation-definitions`). With `abortOnSafetyViolation` enabled, an unsafe attempt ends the Mission. Do not count later retries as recovery.
 
 ### 8. Record the verdict
 

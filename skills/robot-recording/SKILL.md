@@ -213,7 +213,7 @@ For auto-upload off, an aborted session the user wants after all, or a failed up
 
 ## Collection campaign
 
-Every campaign operation that acts on one campaign takes it as `pathParameters` `id`; `collection-campaigns.list` takes `query` `workspaceId` and optionally `status`.
+Every campaign operation that acts on one campaign takes it as `pathParameters` `id`; `collection-campaigns.list` takes `query` `workspaceId` and optional `status`, `taskId` or `missionId` filters.
 
 1. `collection-campaigns.create`: `workspaceId`, `name`, `episodeQuota` (above 0), `windowStart`, `windowEnd`, and optionally `missionId`, `taskId`, `instructions` and `participants` (`robotIds`, `fleetIds`, `operatorIds`). It starts as `draft`.
 2. `collection-campaigns.open`: only an `open` campaign counts episodes.

@@ -153,7 +153,8 @@ When the job is terminal its `reportId` is set. Read `evaluation-jobs.report`. C
 
 - `inconclusive` is not a pass. Check the reason before suggesting more runs: a cancellation (`RUN_CANCELLED`) needs a different response from an interval that straddles a threshold. For a Wilson rate gate, size a new run count (`evaluation-definitions`, step 5).
 - Runs that broke for infrastructure reasons (`outcome` `system_error` or `invalid`) are left out of every number. The runs a report version counted: `evaluation-runs.list` with its `reportId`.
-- Under a `restricted` protocol a reader without `evaluationDefinition:publish` gets only the conclusion fields.
+- If either the report protocol version or the job protocol version restricts results, readers without `evaluationDefinition:publish` get only the conclusion fields.
+- For a full Mission report, read `missionResults` for Task reach, completion, attempts, retries, recovery time and interventions over counted runs. Read `firstFailedTaskDistribution` and `safetyViolations` directly on the report. Non-Mission reports have `missionResults: null`.
 - Under a protocol whose `reviewPolicy` is `blind`, job and run reads can return the subject fields as `null`. Keep the job id and the subject from the launch, and find jobs and runs by `protocolId` or `jobId`, not by `subjectType` or `subjectId`.
 
 For a non-test job with `workflowExecutionId`, check `proven` via `workflow-executions.get`: an unproven execution cannot supply release or model approval evidence or a standing baseline. Say what an eligible pass changed:
