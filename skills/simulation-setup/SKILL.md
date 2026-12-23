@@ -163,7 +163,7 @@ A scenario pins one `world` version, one `robot` version (or none) and any numbe
 | `license` | the licence is known: an object such as `{"spdx": "<SPDX id>"}` |
 
 4. Content: upload it exactly as `sim-asset-build` describes for local files in its robot models file. Building a scene from a prompt, importing or converting a robot model are in that skill too; the outputs of a build are already registered, and that skill qualifies and publishes them.
-5. Wait for the validation (step 6), then publish with `sim-assets.versions-publish`, dependencies first. Publishing does not wait for the previews. Tell the user a published version is immutable: new content is a new version.
+5. Wait for the validation (step 6), then publish with `sim-assets.versions-publish`, dependencies first. Publishing does not wait for the previews. When the user already knows the content, `publishWhenValid` true on `sim-assets.create-versions` makes rFabric publish the version by itself once no check fails (needs `simAsset:publish`; its dependencies must be published by then); it reads false again when the version stays a draft. Tell the user a published version is immutable: new content is a new version.
 6. A suite whose protocol gates a release, and every training launch, stages only versions qualified at `interaction_eval`, dependencies included; qualify them as `sim-asset-build` describes (its step "Qualify, reject, or rebuild"). Advisory suites need published versions only.
 
 Done when: every version the scenarios will pin is `published`, with no `fail` check.

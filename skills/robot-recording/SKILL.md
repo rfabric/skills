@@ -9,7 +9,7 @@ description: >-
 The user ends up with recordings made on a robot that arrive in the workspace as a Dataset with episodes, without copying files by hand. The entities:
 
 - **Recording profile**: the Robot's saved recording command, its environment, data root, format and timeouts.
-- **Upload rule**: one setting that says how `rfabricd` uploads recordings (auto-upload, skip patterns, windows). It resolves robot override, then fleet, workspace, organization, default.
+- **Upload rule**: one setting that says how `rfabricd` uploads recordings (auto-upload, skip patterns, windows). The robot's own value applies, then its fleet's, the workspace's, the organization's, the default.
 - **RecordingSession** (`rec_...`): one run of the recording profile on the robot, started from rFabric.
 - **UploadGroup** (`ugrp_...`): all files of one recording, uploaded as a unit into the workspace's data storage. A complete group starts a **DatasetImport** (`dsi_...`), which moves its files into the **Dataset** (`ds_...`) it creates. Uploaded files that nothing imports, converts or uses are deleted 7 days after their upload group ends; the recording stays on the robot until `deleteVerifiedAfterDays` (step 4) removes it.
 - **CollectionCampaign** (`ccmp_...`): an episode target over a time window, counted as episodes arrive.
@@ -23,7 +23,7 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 1 | Check the robot and the folders it watches | agent | `robots.get`, `robots.presence` | none |
 | 2 | Make `rfabricd` watch the recording folder | user, a terminal on the robot (once per robot) | none | the user |
 | 3 | Save the recording profile | agent | `robots.list-recording-profile`, `robots.replace-recording-profile` | none |
-| 4 | Set the upload rules | agent | `robots.list-datasets-config`, `robots.replace-datasets-config` | until `configSyncStatus` is `applied` |
+| 4 | Set the upload rules | agent | `robots-settings.list-effective`, `robots-settings.replace` | until `configSyncStatus` is `applied` |
 | 5 | Start a recording session | agent; a person operates the robot | `recording-sessions.create` | until `recording` |
 | 6 | Watch, then stop or abort | agent | `recording-sessions.get`, `recording-sessions.stop`, `recording-sessions.abort` | the session's `timeoutSeconds` at most |
 | 7 | Follow upload, import and Dataset | agent | `upload-groups.list`, `upload-groups.progress`, `dataset-imports.get`, `dataset-imports.list-runs`, `datasets.processing-status` | depends on recording size and the robot's uplink |
@@ -128,7 +128,7 @@ Done when: the save returns the profile. A robot that has not reported its watch
 
 ### 4. Set the upload rules
 
-`robots.list-datasets-config` returns `rules`, each with `key`, `value`, `sourceScopeType` (`robot`, `fleet`, `workspace`, `organization`, or null for the default), `enforced` and `isDefault`. Show the user the ones that matter:
+`robots-settings.list-effective` with `pathParameters` `id` (the robot) returns `settings`, each with `key`, `value`, `sourceScopeType` (`robot`, `fleet`, `workspace`, `organization`, or null for the default), `enforced` and `isDefault`. The upload rules are the keys that start with `rfabricd.datasets.`. Show the user the ones that matter:
 
 | `key` | Default | Meaning |
 | --- | --- | --- |
@@ -139,7 +139,7 @@ Done when: the save returns the profile. A robot that has not reported its watch
 | `rfabricd.datasets.uploadWindows` | any time | local-time windows in which uploads run |
 | `rfabricd.datasets.deleteVerifiedAfterDays` | null | days after a verified upload before the recording is deleted from the robot's disk; null never deletes |
 
-Set one for this robot with `robots.replace-datasets-config`: `pathParameters` `robotId` and `key`, body `{"value": true}`. `robots.delete-datasets-config` removes the override, so the robot follows its fleet again. Both need the role `admin` or `owner`. Say before turning auto-upload on: from now on recordings leave the robot without a further question.
+Set one for this robot with `robots-settings.replace`: `pathParameters` `id` and `key`, body `{"value": true}`. `robots-settings.delete` removes the robot's own value, so it follows its fleet again. Both need the role `admin` or `owner`. Several robots at once: the bulk change `configPatch` (`fleet-inventory`, step 8); which robots upload by themselves today: `robots.settings-effective` with `key` `rfabricd.datasets.autoUpload` and `query` `workspaceId`. Say before turning auto-upload on: from now on recordings leave the robot without a further question.
 
 Done when: the rule reads back with `sourceScopeType` `robot`, and `robots.get` shows `configSyncStatus` `applied` (an offline robot applies it when it reconnects). When the user chose auto-upload off, nothing is written here.
 
@@ -268,7 +268,7 @@ Refusals of the recording and campaign operations use the general codes `VALIDAT
 | Step | CLI |
 | --- | --- |
 | Recording profile | `rfabric robot record profile get <robot-id>`, `rfabric robot record profile set <robot-id> --data @profile.json` |
-| Upload rules | `rfabric robot dataset config get <robot-id>`, `rfabric robot dataset config set <robot-id> rfabricd.datasets.autoUpload true`, `rfabric robot dataset config reset <robot-id> <key>` |
+| Upload rules | `rfabric robot settings effective <robot-id>`, `rfabric robot settings set <robot-id> rfabricd.datasets.autoUpload=true`, `rfabric robot settings unset <robot-id> <key>`, `rfabric robot settings effective-all rfabricd.datasets.autoUpload` |
 | Start | `rfabric robot record start --robot <robot-id> --param episodes=50 --param task="..." [--timeout <seconds>]` |
 | Watch | `rfabric robot record status <session-id>`, `rfabric robot record status --robot <robot-id>` |
 | Stop, abort | `rfabric robot record stop <session-id> --reason "..."`, `rfabric robot record abort <session-id> --reason "..."` |

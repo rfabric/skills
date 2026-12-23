@@ -1,7 +1,7 @@
 ---
 name: fleet-monitoring
 description: >-
-  A current picture of fleet health and, for a failure in the field, the evidence around it - what the robot reported, whether it was connected, which deployment ran, and the episodes, interventions and evaluation runs near it. Use when asked which robots are offline, unhealthy or behind on deployments, to check a robot's CPU, memory, battery, connectivity or uptime, to read telemetry events, compare robots, build a telemetry dashboard, export telemetry, or find out why a robot failed. Not for working an open alert: that is `alerting`.
+  A current picture of fleet health and, for a failure, the evidence around it: what the robot reported, whether it was connected, which deployment ran, and the episodes, interventions and evaluation runs near it. Use when asked which robots are offline, unhealthy, busy or behind on deployments, why a robot is offline or failed, what robots did over a day, to check CPU, memory, battery or uptime, read telemetry events, compare robots, build a telemetry dashboard or export telemetry. Not for working an open alert: that is `alerting`.
 ---
 
 # Fleet monitoring and failure investigation
@@ -9,8 +9,10 @@ description: >-
 The user ends up with one of two things: a health report of the fleet (who is offline, unhealthy or behind on deployments), or a timeline of one failure with the evidence behind it. Entities:
 
 - **Robot** (`rbt_...`): a robot enrolled in a Workspace. **Fleet** (`flt_...`): a group of robots.
-- **Presence**: whether a robot is connected now. **Performance sample**: CPU, memory, load, disks and network of the robot's computer. **Sensor reading**: power source, battery, CPU temperature, location.
+- **Presence**: whether a robot is connected now. **Performance sample**: CPU, memory, load, disks, network and clock offset of the robot's computer. **Sensor reading**: power source, battery, CPU temperature, gripper force, location.
+- **Timeline**: one signal (status, connection, activity, CPU, battery and others) of every robot over a period.
 - **RobotConnectivitySession** (`rcs_...`): one connected interval of a robot.
+- **TaskExecutionRun** (`terun_...`): one time a robot executed a Task or Mission by itself, as its own software reported it.
 - **TelemetryEvent** (`tel_...`): one discrete event a robot or the platform recorded, optionally tied to the Deployment (`dpl_...`) active at that moment.
 - **Telemetry dashboard** (`tdsh_...`): a saved grid of widgets the rFabric app renders.
 
@@ -24,19 +26,19 @@ Health check: steps 1 to 5. Failure investigation: steps 6 to 8, using 3 and 4 f
 
 | # | Step | Who | Operations | Wait |
 | --- | --- | --- | --- | --- |
-| 1 | Read the workspace picture | agent | `workspaces.telemetry-overview`, `workspaces.telemetry-fleet-rollups`, `robots.presence-bulk-by-scope` | none; aggregates refresh when older than 60 seconds |
+| 1 | Read the workspace picture | agent | `workspaces.telemetry-overview`, `workspaces.telemetry-timeline`, `workspaces.telemetry-fleet-rollups`, `robots.presence-bulk-by-scope` | none; aggregates refresh when older than 60 seconds |
 | 2 | Find robots behind on deployments | agent | `deployment.compliance` | none |
-| 3 | Look at one robot | agent | `robots.presence`, `robots.performance-latest`, `robots.sensor-latest`, `robots.telemetry-health-score`, `robots.performance-history`, `robots.connectivity-sessions`, `robots.telemetry-uptime`, `robots.downtime` | none |
+| 3 | Look at one robot, or one signal over time | agent | `robots.presence`, `robots.performance-latest`, `robots.sensor-latest`, `robots.telemetry-vital-limits`, `robots.telemetry-health-score`, `robots.performance-history`, `robots.connectivity-sessions`, `robots.task-execution-runs`, `robots.telemetry-uptime`, `robots.downtime`, `workspaces.telemetry-timeline` | none |
 | 4 | Read telemetry events | agent | `robots.telemetry-events`, `telemetry-events.get`, `fleets.telemetry-event-rates` | none |
 | 5 | Watch live | agent | `workspaces.presence-stream`, `robots.telemetry-stream` | one call reads for `streamSeconds`: 1 to 50 seconds, default 15 |
 | 6 | Fix the failure in time | agent | `telemetry-events.get`, `robots.telemetry-markers` | none |
 | 7 | Establish what ran and what changed | agent | `deployment.robots-version-timeline`, `deployment.robots-version-chain`, `robots.lifecycle-history`, `robots.placement-at`, `audit-logs.entity-history`, `audit-logs.device-timeline` | none |
-| 8 | Collect what happened around it | agent | `episodes.list`, `intervention-sessions.list`, `intervention-events.list`, `evaluation-runs.list`, `lineage.get` | none |
+| 8 | Collect what happened around it | agent | `episodes.list`, `robots.task-execution-runs`, `intervention-sessions.list`, `intervention-events.list`, `evaluation-runs.list`, `lineage.get` | none |
 | 9 | Keep it: compare, dashboard, export | agent | `telemetry.compare`, `workspaces.create-telemetry-dashboards`, `telemetry.update-dashboards`, `robots.telemetry-events` | none |
 
 ## Before you start
 
-- **Permissions**: access to the workspace is enough for presence, performance, telemetry and dashboards (any member role). The audit history in step 7 needs `auditLog:read`, carried by the roles `owner`, `admin` and `auditor`; without it skip those two calls and say the audit trail was not read.
+- **Permissions**: `robot:read` and access to the workspace for robots, presence, performance and telemetry; every built-in role has it, a custom role, a service credential or a deny rule may not. Vital limits and dashboard definitions need access to the workspace only. The audit history in step 7 needs `auditLog:read`, carried by the roles `owner`, `admin` and `auditor`; without it skip those two calls and say the audit trail was not read.
 - **Needs**: at least one enrolled robot running `rfabricd` (`robot-enrollment`). Fleets come from `fleet-inventory`. Deployments come from `deployment-rollout`.
 - **Ask the user**:
 
@@ -59,6 +61,16 @@ Health check: steps 1 to 5. Failure investigation: steps 6 to 8, using 3 and 4 f
    - `empty` true: the workspace has no robots. Stop and point to `robot-enrollment`.
 2. `workspaces.telemetry-fleet-rollups`: one card per fleet with `presenceRatio` (share online, 0 to 1), `eventRatePerHour`, `worstHealthRobots` (name, `score`, `factors`) and `empty` (no members). An empty list means the workspace has no fleets, not that nothing is wrong.
 3. `robots.presence-bulk-by-scope` with exactly one of `workspaceId` or `fleetId`: presence keyed by robot id. Join with `robots.list` for names. A robot missing from the result never reported presence.
+4. What each robot is doing, and which ones need a person: `workspaces.telemetry-timeline` with `signal` `status`, `since` an hour ago and `until` now (both are required). Per robot, the last interval with `end` null is its status now; `reason` and `label` say why.
+
+| `state` | `reason` |
+| --- | --- |
+| `attention` | `contact_lost` (silent, first 15 minutes), `low_battery`, `low_disk`, `high_cpu_temperature`, `low_memory`, `high_cpu`, `update_failed` |
+| `in_use` | `teleoperation`, `evaluation`, `recording`, `task_execution` (works by itself), `update` |
+| `idle` | none: online and free |
+| `unavailable` | `maintenance`, `offline`, `not_connected` (never connected), `retired` |
+
+The first cause that applies wins, so a robot has one status; an open alert does not change it. These are the words of the app's Robots page too (Needs attention, In use, Idle, Unavailable).
 
 Presence, in the user's terms:
 
@@ -66,35 +78,38 @@ Presence, in the user's terms:
 | --- | --- | --- |
 | `online` | connected and reporting | nothing to do |
 | `stale` | was online, not heard from for more than 90 seconds (`reason` `not_heard_from`) | likely a network drop or a hung agent; it turns `offline` or `online` on the next report |
-| `offline` | the robot disconnected | since when (`disconnectedAt`) and why (`reason`, for example `abrupt_disconnect`) |
+| `offline`, `reason` `abrupt_disconnect` | the connection broke; the robot did not say goodbye | last heard from at `lastSeenAt`; look for power or network at the robot |
+| `offline`, `reason` `rfabricd_shutdown` | the robot software was stopped on purpose | stopped at `disconnectedAt`: a shutdown, a restart or a person |
 | absent, or `data` null | never connected | enrollment is not finished: `robot-enrollment` |
 
-Every reading carries `freshness`: `live`, `stale` (older than 90 seconds) or `backfilled` (arrived late, after the fact), plus `dataAgeMs`. `clockSkewed` true means the robot's clock is off by more than a minute: its event times are unreliable, say so before building a timeline on them.
+Every reading carries `freshness`: `live`, `stale` (older than 90 seconds) or `backfilled` (arrived late, after the fact), plus `dataAgeMs`. Presence times are rFabric's clock; sample and event times are the robot's own. The performance sample says how far that clock is off: `clockOffsetMs` (milliseconds; positive: the robot is ahead) and `clockSkewed`, true beyond a minute, null when the robot could not measure it. With true, its event times are unreliable: say so before building a timeline on them.
 
 For the readings of many robots at once, `robots.telemetry-snapshot-bulk-by-scope` returns presence, performance and sensor per robot in one call.
 
-Done when: the user has the counts, the list of robots that are `offline` or `stale` with since-when, and the worst health scores.
+Done when: the user has the counts, the robots that need attention with the reason, the list of robots that are `offline` or `stale` with since-when, and the worst health scores.
 
 ### 2. Find robots behind on deployments
 
-`deployment.compliance` with `workspaceId`, and `fleetId` when the user asked about one fleet. One row per robot: `activeArtifactVersion`, `responsibleDeploymentId`, `effectiveStatus`, `drifted`, `driftReason`.
+`deployment.compliance` with `workspaceId`, and `fleetId` when the user asked about one fleet. One row per robot: `activeArtifactName` and `activeArtifactVersion` (what the robot itself runs), `responsibleDeploymentId`, `effectiveStatus`, `drifted`, `driftReason`.
 
-- Drift is computed only with `fleetId`: a robot is `drifted` when its version differs from the fleet's active deployment. Without `fleetId` no robot is marked drifted, so call it once per fleet.
+- A robot is `drifted` when its version differs from the active deployment of its fleet: the fleet it joined last, or the one in `fleetId`.
 - `driftReason`: `pinned` (the robot has a version pin, intended), `offline` (waiting for the robot to reconnect), `version_mismatch` (the one to act on).
 - Page with `offset` and `limit` until a page comes back short.
 
 Done when: the user has the robots with `version_mismatch`, and knows that fixing them is `deployment-rollout`.
 
-### 3. Look at one robot
+### 3. Look at one robot, or one signal over time
 
 | Question | Operation | Read |
 | --- | --- | --- |
 | Is it connected | `robots.presence` | table in step 1 |
-| How loaded is it now | `robots.performance-latest` | `cpuPercent`, `memUsedBytes` of `memTotalBytes`, `loadOne`, `disks`, `network`, `uptimeSecs` |
-| Power and temperature | `robots.sensor-latest` | `powerSource`, `batteryPercent`, `cpuTemperatureC`, `location` |
+| How loaded is it now | `robots.performance-latest` | `cpuPercent`, `memUsedBytes` of `memTotalBytes`, `loadOne`, `disks`, `network`, `uptimeSecs`, `clockOffsetMs` |
+| Power, temperature, grip | `robots.sensor-latest` | `powerSource`, `batteryPercent`, `cpuTemperatureC`, `gripperForceN` (newtons, the gripper that grips hardest; null: no reading, as on a robot without a force sensor), `location` |
+| Is a reading bad | `robots.telemetry-vital-limits` | `warning` and `danger` per vital: battery, CPU, memory, fullest disk, CPU temperature. Judge by these, not by your own limits |
 | One health number | `robots.telemetry-health-score` | `score` 0 to 100 and `factors` with a label each |
 | Load over time | `robots.performance-history` | samples, or buckets with average, maximum and p95 |
 | Did it drop off | `robots.connectivity-sessions` | `connectedAt`, `disconnectedAt`, `closeReason`, `durationMs` (null while connected) |
+| What did it do by itself | `robots.task-execution-runs` | `taskId` or `missionId`, `status` (`running`, `succeeded`, `failed`, `aborted`), `progress`, `failureReason`, `startedAt`, `endedAt` |
 | How much was it up | `robots.telemetry-uptime` | `uptimePercent`, `downtimeIntervals`, `maintenanceExclusions`, `coverage` |
 | Time in maintenance | `robots.downtime` | `totalMs`, `maintenanceMs`, `recordCount` since `since` |
 
@@ -103,16 +118,39 @@ Done when: the user has the robots with `version_mismatch`, and knows that fixin
 - `robots.performance-history`: `resolution` `raw` (default, last 30 minutes) or `1m`, `1h`, `1d` buckets (default last 6 hours). Each tier serves a limited window: read the limits from `telemetry.resolution-tiers` and pick the finest tier that covers the window.
 - `robots.telemetry-uptime`: `coverage.enrollmentBoundary` true means the robot was activated inside the window, so the percentage covers less than the window. Say that with the number.
 - Many short sessions with the same `closeReason` is flapping: report the count and the pattern, not each session.
+- `robots.task-execution-runs` is empty for a robot whose software reports no runs: that is not proof it did nothing. `failureReason` `reporter_lost`: the software on the robot went away without ending the run. An open run not reported for 3 minutes ends at its last report: how it went on is unknown.
+
+**Why a robot is or was offline.** `closeReason` of `robots.connectivity-sessions` says how each connection ended:
+
+| `closeReason` | What happened | Do |
+| --- | --- | --- |
+| `rfabricd_shutdown` | stopped on purpose: a restart, a shutdown, a person | nothing, unless nobody expected it |
+| `abrupt_disconnect` | the connection broke: power, network or a crash | check power and network at the robot; then `rfabricd doctor` on it (`robot-enrollment`, Problems) |
+| `not_heard_from` | the robot fell silent and came back; closed at its last heartbeat | the same, over a longer window: is it a pattern |
+| null | still connected, or silent now: then `disconnectedAt` is its last heartbeat | read `robots.presence` |
+
+**One signal over time, for every robot in one read.** `workspaces.telemetry-timeline` with `signal`, `since` and `until`, and `robotId` for some robots only (at most 100). The window spans at most 31 days and starts at most 31 days ago. Use it before you read sessions, recordings and samples robot by robot.
+
+| `signal` | Answers |
+| --- | --- |
+| `status` | which robots needed attention, worked, were free or unavailable, and when |
+| `connection` | when each was offline; `reason` `contact_lost` (broken) or `offline` (stopped on purpose) |
+| `activity` | who drove, recorded or evaluated on it, which Task it worked on, which artifact it installed; `reference` is the record |
+| `deploymentStatus`, `alertSeverity`, `powerSource`, `batteryState` | as named |
+| a number, for example `cpuPercent`, `memUsedPercent`, `diskAvailableBytes`, `cpuTemperatureC`, `batteryPercent`, `gripperForceN`, `clockOffsetMs`, `openAlerts`, `interventions` | `points`, averages over `bucketSeconds` in `unit`; a null point: no reading then; `points` null: none at all |
+
+- Intervals: `start`, `end` (null: goes on), `label`, `actorId`. `status`, `powerSource` and `batteryState` are cut to the window; the others keep their true start and end. At most 100 per robot, over the whole window. `truncated` true: short ones were joined, or left to a longer one beside them, so do not count intervals to count events; ask for a shorter window to see each.
+- A longer window averages over a longer time, so a short spike disappears: narrow the window around it.
 
 Done when: each question the user asked has a number, a time and a freshness.
 
 ### 4. Read telemetry events
 
-`robots.telemetry-events` with `workspaceId` and a window (default the last 24 hours), newest first. Narrow with `robotId`, `severity`, `eventType`, `deploymentId` or `customTypeSlug`.
+`robots.telemetry-events` with `workspaceId` and a window (default the last 24 hours), newest first. Narrow with `robotId`, `fleetId`, `severity`, `eventType`, `deploymentId` or `customTypeSlug`.
 
-- `eventType`: `system_health`, `inference`, `task_execution`, `alert`, `custom`. `severity`: `info`, `warning`, `error`, `critical`, or none.
+- `eventType`: `system_health`, `inference`, `alert`, `custom`. `severity`: `info`, `warning`, `error`, `critical`, or none. What a robot worked on is not an event: `robots.task-execution-runs`.
 - For a fleet use `fleets.telemetry-event-rates`: counts per hour, type, severity and origin, over at most the first 500 events of the window.
-- `search` is a full-text match over the payload. It ignores the other filters and `cursor`, so use it alone.
+- `search` is a full-text match over the payload. It works together with the other filters, the window and `cursor`.
 - Page with `pagination.nextCursor` as `cursor` until it is null.
 - `timestampNs` is the robot's clock in nanoseconds; `receivedAt` is when rFabric received the event. `origin` says who recorded it: `robot` or `platform`.
 - `unregistered` true: a custom event whose type slug the workspace has not declared. `telemetry-event-types.list` shows the declared types with their `defaultSeverity` and `payloadSchema`.
@@ -140,7 +178,7 @@ Start from what the user has:
 | A TelemetryEvent (`tel_...`) | `telemetry-events.get` | `robotId`, `timestampNs`, `deploymentId`, `data` (the payload) |
 | A robot and a rough time | `robots.telemetry-markers` | the robot's events in the window |
 
-Then `robots.telemetry-markers` for the robot with a window around the moment (start with one hour each side): `events` are the robot's telemetry events (newest first, at most 200) and `deployments` are the workspace's deployments started in the window (at most 50). Add `robots.performance-history` and `robots.connectivity-sessions` over the same window (step 3) to see load and disconnects around it.
+Then `robots.telemetry-markers` for the robot with a window around the moment (start with one hour each side): `events` are the robot's telemetry events (newest first, at most 200) and `deployments` are the workspace's deployments started in the window (at most 50). Add `workspaces.telemetry-timeline` for the robot over the same window (step 3): `activity` for what it was doing, `connection` for disconnects, `cpuPercent` or another number for load.
 
 State the anchor to the user before going on: robot, moment, and the window you will use.
 
@@ -167,6 +205,7 @@ A change shortly before the failure (a deployment activation, a configuration ed
 | Evidence | Operation | Filter |
 | --- | --- | --- |
 | Recordings | `episodes.list` | `robotId`, `capturedAtFrom`, `capturedAtTo`; add `hasIntervention` for the ones a human corrected |
+| What it did by itself | `robots.task-execution-runs` | `robotId`, `since`, `until`; a `failed` or `aborted` run carries its `failureReason` |
 | Human takeovers | `intervention-sessions.list` | `workspaceId`, `robotId`; keep the ones whose `requestedAt` falls in the window |
 | Their outcomes | `intervention-events.list` | `robotId` or `deploymentId`; `outcome` is `success`, `partial`, `failure`, `terminate` or `rerecord` |
 | Evaluations on the robot | `evaluation-runs.list` | `workspaceId`, `robotId`, `sort` `startedAt:desc`; keep the runs whose `startedAt` is in the window |
@@ -179,7 +218,7 @@ Close the investigation with one timeline table (time, what, source id) and a sh
 
 ### 9. Keep it: compare, dashboard, export
 
-**Compare** robots or fleets: `telemetry.compare` with 1 to 10 `subjects` (`kind` `robot` or `fleet`, `id`) and a window. It returns one CPU trace per subject; a fleet trace is the average of its members (`fleet_aggregate`). `series` is required and is echoed back as the name of the series.
+**Compare** robots or fleets: `telemetry.compare` with 1 to 10 `subjects` (`kind` `robot` or `fleet`, `id`) and a window. It returns one CPU trace per subject; a fleet trace is the average of its current members (`fleet_aggregate`), with at most one point a minute: read `resolution` of each trace, not of the answer. `series` is required and is echoed back as the name of the series.
 
 **Dashboard**: `workspaces.list-telemetry-dashboards` first, to reuse one. `workspaces.create-telemetry-dashboards` creates one owned by the user, private unless `shared` is true. Widgets sit on a grid (`x`, `y`, `w`, `h`). The app draws two widget types, both for one robot named in `configuration.robotId`:
 
@@ -208,9 +247,11 @@ Give the user the link: `https://app.rfabric.io/<organization slug>/<workspace s
 | --- | --- | --- |
 | `data` null from `robots.presence`, `robots.performance-latest` or `robots.sensor-latest` | the robot never reported that kind of telemetry | check the others; when all are null the robot never connected: `robot-enrollment` |
 | Presence `online` but performance `freshness` `stale` | connected, yet samples stopped | report both facts; the telemetry service on the robot may be stuck, the robot's owner checks `rfabricd` on it |
-| `clockSkewed` true | the robot's clock differs from rFabric's by more than a minute | trust `receivedAt` and `createdAt` over robot timestamps and tell the user to fix time sync on the robot |
+| `clockSkewed` true on the performance sample | the robot's clock differs from rFabric's by more than a minute (`clockOffsetMs`) | trust `receivedAt` and `createdAt` over robot timestamps and tell the user to fix time sync on the robot |
+| `timeline_window_invalid` (422) | the window ends before it starts, spans more than 31 days or starts more than 31 days ago | split it, or start later; older disconnects are in `robots.connectivity-sessions` |
 | 400 on a window parameter | a relative window in another form than `<n>s`, `m`, `h`, `d` or `w` | resend as `30m`, `24h`, `7d` or an ISO instant |
-| 403 on a robot or workspace read | the user has no access to that workspace | name the workspace; `member-access` finds why it is out of reach and what can add it |
+| `permission_denied` (403) on a robot read | `action` in `details` is `read`: a custom role without `robot:read` or a deny rule; `access` with a `fleetId`: the credential is confined to that fleet and the call names a robot or fleet outside it | `read`: `member-access` finds what takes the permission away; `access`: ask about its own fleet, or use a credential without that limit |
+| Another 403 on a robot or workspace read | the user has no access to that workspace | name the workspace; `member-access` finds why it is out of reach and what can add it |
 | `permission_denied` (403) on the audit calls | the user lacks `auditLog:read` | continue without the audit trail and say so |
 | `NOT_FOUND` (404) | the id is from another workspace or was removed | find it again with the list operation |
 | `invalid_id` (400) from `lineage.get` | the root id is not an rFabric id | pass the deployment, artifact or model id as returned by rFabric |
@@ -221,8 +262,9 @@ Give the user the link: `https://app.rfabric.io/<organization slug>/<workspace s
 Health check:
 
 - [ ] Counts from `workspaces.telemetry-overview` reported, with `refreshedAt`.
+- [ ] Every robot in `attention` named with its `reason`, from `workspaces.telemetry-timeline`.
 - [ ] Every robot that is `offline` or `stale` named, with since-when and reason, from `robots.presence-bulk-by-scope`.
-- [ ] Robots with `version_mismatch` named per fleet, from `deployment.compliance`, or the user told that no fleet exists to compare against.
+- [ ] Robots with `version_mismatch` named, from `deployment.compliance`, or the user told that no fleet exists to compare against.
 - [ ] The worst health scores explained by their factors.
 
 Investigation:
@@ -249,8 +291,10 @@ They need a signed-in CLI with the workspace set; `--output json` prints what th
 
 | Step | CLI |
 | --- | --- |
-| List robots | `rfabric robot ls` |
-| Read one robot | `rfabric robot get <robot-id>` |
-| Telemetry events of a robot | `rfabric telemetry-event ls -f robotId=<robot-id> --sort timestampNs:desc` |
-| One telemetry event | `rfabric telemetry-event get <event-id>` |
+| List robots, read one | `rfabric robot ls`, `rfabric robot get <robot-id>` |
+| Latest readings, limits | `rfabric telemetry snapshot --robot <robot-id>`, `rfabric telemetry vital-limits` |
+| One signal of every robot over a period | `rfabric robot timeline --signal status --period 24h`, `rfabric robot timeline --signal cpuPercent --robot <robot-id> --period 1h` |
+| When it was connected and why it dropped; what it executed by itself | `rfabric telemetry connectivity --robot <robot-id>`, `rfabric telemetry task-execution-runs <robot-id>` |
+| Versions and drift | `rfabric deployment compliance [--fleet <fleet-id>]` |
+| Telemetry events | `rfabric telemetry-event ls -f robotId=<robot-id> --sort timestampNs:desc`, `rfabric telemetry-event get <event-id>` |
 | Any read under `/api` | `rfabric api get "/api/robots/<robot-id>/lifecycle-history"` |

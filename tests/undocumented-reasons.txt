@@ -20,12 +20,10 @@ missing_conversion_policy
 missing_evidence
 no_predecessor
 not_failed
-not_heard_from
 policy_blocked
 recording_inventory_required
 region_mismatch
 retry_requires_force
-robot_not_found
 run_not_terminal
 setup_confirmation_required
 site_not_found
