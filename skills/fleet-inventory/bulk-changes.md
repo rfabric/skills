@@ -48,7 +48,7 @@ A scope expression selects robots. Every key is optional; keys combine with AND:
 | `skipped` | already has the value; stays as it is |
 | `failure` | blocked now; `reason` says why. Execution checks it again |
 
-2. Show the user the counts, the before and after, each blocked robot by name with its reason, and what cannot be undone (a retirement). For `configPatch`, say where an inherited value comes from (`sourceScopeType`: the fleet's or the workspace's). Wait for their go-ahead: the preview is the decision.
+2. Show the user the counts, the before and after, each blocked robot by name with its reason, and what cannot be undone (a retirement). For `configPatch`, say where an inherited value comes from (`sourceScopeType`: the fleet's or the workspace's). A setting that carries the key `robotValue`, also with `null`, is enforced above the robot: the change writes or removes the robot's own stored value while the value that applies stays; say both. Wait for their go-ahead: the preview is the decision.
 3. `fleet-bulk-operations.execute` on the operation id. It answers when it is done: `completed` also when some robots failed; a `membershipMove` with one failed robot is `failed` and nobody moved.
 4. Report from `itemCounts`; name the failed robots from `fleet-bulk-operations.items` with `outcome` `failure`:
 

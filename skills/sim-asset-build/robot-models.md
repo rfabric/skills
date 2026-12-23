@@ -71,6 +71,10 @@ A version without an SPDX licence needs a `License: <license>` line in the notes
 
 Done when: `sim-assets.list-versions` shows the version `published` in each target format of the build. Continue with step 1 of `SKILL.md`.
 
+## Show a robot with the model
+
+A robot's `simAssetId` names the `robot_description` sim asset it is drawn with, for everyone, in Robots and in the episode player. Publishing a version of an asset whose `robotId` names the robot sets it. For a model several robots share, leave `robotId` out of the asset and set it on each robot: `robots.update` with `{"simAssetId": "sma_..."}`; `null` removes it. It needs `robot:update` in the workspace, beside the permissions of `SKILL.md`; a publish that sets it does not. Say first which robots will look different to everyone.
+
 ## Updates of an imported model
 
 `sim-assets.versions-source-update` compares the commit the version's `revision` names now (`latestCommit`) with its `commit` and answers `updateAvailable`; it changes nothing. Import an update as the next version of the same asset: `sim-assets.imports` with the response's `simAssetId` and the version's `source` without `commit`.
@@ -86,6 +90,7 @@ Done when: `sim-assets.list-versions` shows the version `published` in each targ
 | `sim_asset_version_content_missing` (409) | the version has no content yet | wait for its import or upload, then convert |
 | `sim_asset_version_not_imported` (409) | the version has no `source` | only imported versions can be checked for updates |
 | `permission_denied` (403) naming `simAsset` `publish` on an import or a new version | `publishWhenValid` was true and the user may not publish; nothing was created | repeat without it; a member with `simAsset:publish` publishes later |
+| `asset_scope_invalid` (422) on `robots.update` | the robot cannot use the asset: it is in another workspace, no `robot_description`, or belongs to a dataset or another robot | choose another asset, or import the model again without `robotId` |
 | `asset_validation_incomplete` (409) on publish | the latest validation has not completed | wait for it (step 4) |
 | `asset_validation_failed` (422) on publish | a `fail` check; `details` lists the checks | fix the files and add them as another version |
 
@@ -101,3 +106,4 @@ Done when: `sim-assets.list-versions` shows the version `published` in each targ
 | Convert to MJCF or OpenUSD | `rfabric sim-asset convert <version-id> --format mjcf\|openusd --wait` |
 | Check its source for an update | `rfabric sim-asset source-update <version-id>`; it prints the `rfabric sim-asset import` command of the update |
 | Publish a version | `rfabric sim-asset publish <version-id>` |
+| Show a robot with a published model | `rfabric robot update <robot-id> --sim-asset <asset-id\|none>` |
