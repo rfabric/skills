@@ -202,7 +202,7 @@ The deployment becomes `active` when every robot is `active` (offline robots tha
 
 ### 8. Confirm
 
-- `deployment.compliance` with `workspaceId` and `fleetId`: per robot `activeArtifactVersion`, `responsibleDeploymentId`, `effectiveStatus`, and `drifted` with `driftReason` (`pinned`, `offline`, `version_mismatch`, `failed`, `rolled_back`, `expired`) against the fleet's active deployment.
+- `deployment.compliance` with `workspaceId` and `fleetId` (without it: every robot, each against the fleet it joined last): per robot `activeArtifactName` and `activeArtifactVersion` (what the robot itself runs), `responsibleDeploymentId`, `effectiveStatus`, and `drifted` with `driftReason` (`pinned`, `offline`, `version_mismatch`, `failed`, `rolled_back`, `expired`) against the fleet's active deployment.
 - `deployment.compliance-summary` with `workspaceId` (and `fleetId`) in `query`: `versionDistribution`, `driftCountByReason`, `pinnedCount`, `awaitingReconnectCount`, `totalRobots`.
 - `deployments.history`: the gates passed, who approved, advanced and paused, and each robot's last status.
 - One robot: `deployment.robots-version-timeline` (every activation, rollback and delivery attempt) and `deployment.robots-version-chain` (the deployments behind what it runs, newest first: what a rollback returns to).
@@ -292,4 +292,4 @@ An Environment is a tier a rollout advances through: a fleet receives an Artifac
 | Approve, start, advance | `rfabric deployment approve <deployment-id>`, `rfabric deployment start <deployment-id> --wait`, `rfabric deployment advance <deployment-id> --wait` |
 | Pause, resume, cancel | `rfabric deployment pause <deployment-id> --reason "<text>"`, `rfabric deployment resume <deployment-id>`, `rfabric deployment cancel <deployment-id>` |
 | Roll back | `rfabric deployment rollback <deployment-id> --reason "<text>" --wait` |
-| Read | `rfabric deployment get <deployment-id>`, `rfabric deployment-target ls` (column SESSION: a `remote` target's session) |
+| Read | `rfabric deployment get <deployment-id>`, `rfabric deployment compliance --fleet <fleet-id>` (version and drift of each robot), `rfabric deployment-target ls` (column SESSION: a `remote` target's session) |

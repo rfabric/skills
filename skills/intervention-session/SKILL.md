@@ -15,7 +15,7 @@ The user ends up with a robot recovered or driven by a person, and a session tha
 - **Proposal** (`ivpr_...`): an action one participant proposes and another approves or rejects.
 - **InteractiveMediaSession** (`ims_...`): the robot's room (video, control, recording). Starting an intervention attaches it to the robot's open session, or starts one; `interactiveMediaSessionId` on the intervention names it. One session can hold several interventions and the models driving the robot (`remote-inference`).
 
-You prepare and follow the session. The person drives, in the operator console of the rFabric app. You never send motion, and you do not join the video.
+You prepare and follow the session. The person drives, in the operator console of the rFabric app. You never send motion, and you do not join the video. Someone who only wants to watch the cameras needs no intervention session: Robots, view Live, in the app, with `interactiveMediaSession:view`. It shows robots whose cameras are on, which is while an operator or a model is in the robot's session.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 

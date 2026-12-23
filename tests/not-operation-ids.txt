@@ -4,6 +4,8 @@
 # operationId. Prefer rewording over adding a name.
 definition.author
 voice.enabled
+telemetry.location.latitude
+telemetry.location.longitude
 statement.drafted
 statement.finalized
 mission.completions

@@ -66,8 +66,9 @@ Where a setting lives:
 
 | Option | Choose when | Consequence |
 | --- | --- | --- |
-| Organization (recommended for a default) | the value should hold for all | every workspace and fleet inherits it unless it sets its own |
+| Organization (recommended for a default) | the value should hold for all | every workspace, fleet and robot inherits it unless it sets its own |
 | Workspace or fleet | one team or one group of robots differs | overrides the level above, unless that level enforces |
+| Robot | one robot differs (sample rate, reported location, upload rules) | overrides its fleet, unless a level above enforces. The steps for one or many robots are in `fleet-inventory` (step 9) |
 | Enforced, at the organization or a workspace | the value must hold everywhere below | nobody can change it at a level below, admins included; conflicting values below are removed (step 7, Enforce) |
 
 ## Steps
@@ -130,7 +131,7 @@ Done when: `environments.list` sorted by `ordinal` reads in the order the user g
 
 ### 7. Set and enforce settings
 
-The same operations exist per level: `organizations-settings.*` with the organization id, `workspaces-settings.*` with the workspace id, `fleets-settings.*` with the fleet id. Pass the id as `pathParameters` `id`, and the setting key as `key` where one setting is addressed.
+The same operations exist per level: `organizations-settings.*` with the organization id, `workspaces-settings.*` with the workspace id, `fleets-settings.*` with the fleet id, `robots-settings.*` with the robot id. Pass the id as `pathParameters` `id`, and the setting key as `key` where one setting is addressed.
 
 **Find the setting.** `setting-definitions.list` narrowed by `query` (search text), `category` or `scopeLevels`. A definition gives the `key`, `valueSchema`, `defaultValue`, the `scopeLevels` it may be set at, whether it is `enforceable`, and its `documentation`.
 
@@ -161,21 +162,21 @@ For one key, `workspaces-settings.effective-compare` shows the value stored at e
 - `rationale` is stored in the setting's history. Ask for one sentence.
 - Each result has `outcome`: `applied` or `cleared`.
 
-**Enforce.** Add `"enforced": true` to a `set` entry. The definition must be `enforceable`; a fleet cannot enforce.
+**Enforce.** Add `"enforced": true` to a `set` entry. The definition must be `enforceable`; a fleet or a robot cannot enforce.
 
 | Enforced at | Locks the setting for | Who can still change it |
 | --- | --- | --- |
-| the organization | every workspace and fleet of the organization | an `owner` or `admin`, at the organization |
-| a workspace | every fleet of that workspace | an `owner` or `admin`, at that workspace or the organization |
+| the organization | every workspace, fleet and robot of the organization | an `owner` or `admin`, at the organization |
+| a workspace | every fleet and robot of that workspace | an `owner` or `admin`, at that workspace or the organization |
 
 What the lock means, to tell the user before the call:
 
 - Below the enforcing level, nobody can set or clear the setting, admins included: the write is refused with `ancestor_locked`. One exception: a definition with a `tighteningDirection` still accepts a stricter value below.
-- Conflicting values that workspaces or fleets hold today are removed, and they take the enforced value at once. Robots receive it like any other change.
+- Conflicting values that workspaces, fleets or robots hold today are removed, and they take the enforced value at once. Robots receive it like any other change.
 - Lifting the lock (`set` the key again at the enforcing level without `enforced`, or `clear` it) does not bring the removed values back. Each is restored from its own history (Undo and review).
 
 1. Send the `set` entry without `confirmSupersede`. When levels below hold a conflicting value, the answer is 409 `CONFLICT`; in `details`, `reason` is `supersede_preview_required` and `affected` lists each value that would be removed, with its `scopeType`, `scopeId` and `value`.
-2. Show `affected` to the user as a table: which workspace or fleet loses which value.
+2. Show `affected` to the user as a table: which workspace, fleet or robot loses which value.
 3. On their yes, send the same entry again with `"confirmSupersede": true`.
 
 **Robots.** After a change rFabric notifies the robots of the affected fleets; a robot that is offline applies it when it reconnects. `workspaces-settings.robots-config-freshness` lists the robots that have not applied the current configuration (`lagging`); a robot not listed has it.

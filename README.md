@@ -21,7 +21,7 @@ Ask your agent in your own words; it picks the skill. The stages follow the loop
 | Set up | [`model-vendor-credential`](skills/model-vendor-credential/SKILL.md) | Connect a model vendor account (OpenAI, Anthropic, Hugging Face) |
 | Set up | [`ci-integration`](skills/ci-integration/SKILL.md) | Run rFabric from one rfabric.yaml in your repository: connect it to GitHub Actions, GitLab CI or Bitbucket Pipelines with no stored secret, get the check rFabric on every pull request, publish on merge, train and release from protected tags |
 | Fleet | [`robot-enrollment`](skills/robot-enrollment/SKILL.md) | Register a robot, install and provision the robot software, bring it online; reprovision, replace, retire |
-| Fleet | [`fleet-inventory`](skills/fleet-inventory/SKILL.md) | Sites, fleets, devices, missions, tasks, capabilities, bulk changes |
+| Fleet | [`fleet-inventory`](skills/fleet-inventory/SKILL.md) | Sites, fleets, devices, missions, tasks, capabilities, layouts of the Robots page, robot settings, bulk changes, CSV import and export |
 | Fleet | [`robot-recording`](skills/robot-recording/SKILL.md) | Record demonstrations on a robot and get them uploaded; collection campaigns |
 | Collect | [`dataset-upload`](skills/dataset-upload/SKILL.md) | Upload a local dataset directory and get it imported |
 | Collect | [`dataset-import`](skills/dataset-import/SKILL.md) | Import datasets from a connected bucket, by copy or by link |

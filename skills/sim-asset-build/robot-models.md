@@ -11,7 +11,7 @@ An imported version is a draft that records its `source` (`library`, `repository
 | 1 | Choose where the model comes from | user decides | `sim-assets.catalog`, `sim-assets.sources-resolve` | none |
 | 2 | Import it, or upload it | agent | `sim-assets.catalog-import`, `sim-assets.imports`, or `sim-assets.create`, `sim-assets.create-versions`, `sim-assets.versions-upload`, `sim-assets.versions-upload-sessions`, `sim-assets.versions-upload-sessions-grant`, `sim-assets.versions-upload-sessions-complete` | `operations.get` until `succeeded` |
 | 3 | Convert to a missing format | agent | `sim-assets.versions-convert` | `operations.get` until `succeeded` |
-| 4 | Check validation and previews, publish | agent | `sim-assets.list-versions`, `sim-assets.versions-publish` | until validation and previews settle |
+| 4 | Check validation and previews, publish | agent, or rFabric by itself (Decisions) | `sim-assets.list-versions`, `sim-assets.versions-publish` | until validation and previews settle |
 
 ## Decisions
 
@@ -20,6 +20,13 @@ An imported version is a draft that records its `source` (`library`, `repository
 | Asset catalog (recommended) | the robot is in the catalog | curated models (MuJoCo Menagerie, work-r-labs/robots, robots_usd), each pinned to one commit |
 | Repository | the model is in a public GitHub or Hugging Face repository | pinned to the commit the revision resolves to |
 | Local files | the model exists only on the user's machine | a version accepts content once: other bytes need another version |
+
+Who publishes the version:
+
+| Option | Choose when | Consequence |
+| --- | --- | --- |
+| You, after the user saw the checks and previews (recommended for a repository or local files) | the content is new to the user | the version waits as a draft until step 4 |
+| rFabric, once its validation passes: `publishWhenValid` true on the import or on `sim-assets.create-versions` | a catalog model, or content the user already knows | nobody waits for it, and nobody looks at it first: a published version is immutable. Needs `simAsset:publish` at the call |
 
 ## Steps
 
@@ -31,7 +38,7 @@ An imported version is a draft that records its `source` (`library`, `repository
 
 ### 2. Import or upload
 
-**Catalog**: `sim-assets.catalog-import` with `pathParameters` `key`, the entry's `key`, and body `workspaceId`; `formats` limits the import to some of the entry's formats. It creates one version per format, each in that format's sibling `robot_description` asset; the operation's description says how that asset is named and found.
+**Catalog**: `sim-assets.catalog-import` with `pathParameters` `key`, the entry's `key`, and body `workspaceId`; `formats` limits the import to some of the entry's formats. It creates one version per format, each in that format's sibling `robot_description` asset; the operation's description says how that asset is named and found. `publishWhenValid` true (Decisions) applies to every version it creates.
 
 **Repository**: `sim-assets.imports` with `workspaceId`, `source` `{"library", "repository", "revision", "path"}` (the first three as resolve returned them, `path` a root document), and either `asset` `{"name", "slug", "kind": "robot_description"}` for a new asset or `simAssetId` to add a version to an existing one.
 
@@ -58,6 +65,8 @@ Validation and previews run after the import, upload or conversion succeeds. Rea
 
 Before the call, tell the user a published version is immutable: other content is another version. Then `sim-assets.versions-publish`. A build accepts only published versions.
 
+With `publishWhenValid`, make no publish call: read the version until `status` is `published`. `status` `draft` with `publishWhenValid` false means it will not publish itself: a check failed (`validationResults.checks` says which), the import failed, or something it depends on is not published. Fix that and publish it yourself, or add another version.
+
 A version without an SPDX licence needs a `License: <license>` line in the notes when it is later qualified: ask the user for the licence now.
 
 Done when: `sim-assets.list-versions` shows the version `published` in each target format of the build. Continue with step 1 of `SKILL.md`.
@@ -76,6 +85,7 @@ Done when: `sim-assets.list-versions` shows the version `published` in each targ
 | `sim_asset_conversion_unsupported` (422) | no converter from the `sourceFormat` in `details` to its `format` | convert through a supported pair, or import the model in the target format |
 | `sim_asset_version_content_missing` (409) | the version has no content yet | wait for its import or upload, then convert |
 | `sim_asset_version_not_imported` (409) | the version has no `source` | only imported versions can be checked for updates |
+| `permission_denied` (403) naming `simAsset` `publish` on an import or a new version | `publishWhenValid` was true and the user may not publish; nothing was created | repeat without it; a member with `simAsset:publish` publishes later |
 | `asset_validation_incomplete` (409) on publish | the latest validation has not completed | wait for it (step 4) |
 | `asset_validation_failed` (422) on publish | a `fail` check; `details` lists the checks | fix the files and add them as another version |
 

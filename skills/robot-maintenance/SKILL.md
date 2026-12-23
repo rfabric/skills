@@ -1,7 +1,7 @@
 ---
 name: robot-maintenance
 description: >-
-  A robot serviced with a complete maintenance record (opened, triaged, assigned, worked, resolved or cancelled, with notes, parts and downtime) and taken into maintenance mode and back out through its exit checks. Use when a robot is broken or needs repair or service, must enter or exit maintenance mode, or the user asks for downtime, recurring faults, maintenance cost, bulk maintenance, or whether a robot answers commands. Not for finding out why a robot failed: that is `fleet-monitoring`. Not for driving the robot: that is `intervention-session`.
+  A robot serviced with a complete maintenance record (opened, triaged, assigned, worked, resolved or cancelled, with notes, parts and downtime) and taken into maintenance mode and back out through its exit checks. Use when one or many robots need repair or service, must enter or exit maintenance mode, or the user asks for scheduled service, downtime, recurring faults, maintenance cost, or whether a robot answers commands. Not for finding out why a robot failed: that is `fleet-monitoring`. Not for driving the robot: that is `intervention-session`.
 ---
 
 # Robot maintenance
@@ -11,6 +11,7 @@ The user ends up with a robot that is serviced and active again, and a record th
 - **MaintenanceRecord** (`mr_...`): the log of one piece of service on one Robot (`rbt_...`), with its notes (`mrn_...`), parts (`mrp_...`) and `timeline`.
 - **Maintenance mode** (a MaintenanceModeInterval, `mmi_...`): the period a robot is held out of operation under one record.
 - **Exit check**: one condition the robot must pass before it leaves maintenance mode.
+- **MaintenanceSchedule** (`msc_...`): opens a record by itself every so many days, for one robot or each robot of a fleet.
 - **Robot command** (`rcmd_...`): a command sent to the robot and the outcome it reported.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
@@ -28,11 +29,11 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 7 | Exit maintenance mode | agent | `robots.maintenance-exit-checks`, `robots.maintenance-exit` | until every check is `pass` |
 | 8 | Report downtime | agent | `maintenance-records.downtime`, `robots.downtime` | none |
 
-Analytics and bulk maintenance are separate sections after the steps.
+Recurrence and cost, many robots at once, and scheduled maintenance are separate sections after the steps.
 
 ## Before you start
 
-- **Permissions**: `maintenanceRecord:transition` for triage, start, resolve, escalate and cancel; `maintenanceRecord:assign` to assign, also when a record is created with an assignee. The built-in roles `operator`, `admin` and `owner` carry both; `member` only reads records. Creating and editing records, notes, parts, entering and exiting maintenance mode, commands and bulk maintenance need access to the workspace and no further permission.
+- **Permissions**: `maintenanceRecord:create` to open a record; `robot:maintenance` to enter maintenance mode; `maintenanceRecord:transition` for triage, start, resolve, escalate and cancel; `maintenanceRecord:assign` to assign, also when a record is created with an assignee. The built-in roles `operator`, `admin` and `owner` carry all of them; `member` only reads records. More than one robot in one operation also needs `fleet:bulkOperate` (`admin`, `owner`). Notes, parts, commands and leaving maintenance mode need access to the workspace and no further permission.
 - **Needs**: the Robot enrolled (`robot-enrollment`). To pass the built-in exit checks it must be online and have a deployment assigned (`deployment-rollout`). The evidence of a fault found in `fleet-monitoring` or during an `intervention-session` goes into the record's `description`.
 - **Ask the user**:
 
@@ -70,7 +71,7 @@ A robot in maintenance mode is held out of operation until it exits:
 - `robots.resolve`, which selects robots by scope, returns `active` robots unless asked otherwise, so it leaves the robot out.
 - The rFabric app shows it as "Out of service" (its words for maintenance mode: "Take out of service now" enters it, "Return to service" exits it); the operator console does not start a session on it.
 - Before you put a deployment, an evaluation run, a recording or an intervention session on a robot, read `robots.maintenance-exclusion-state` (`inMaintenance`, the holding `maintenanceRecordId`, `modeIntervalStartedAt`) and do not schedule the work while `inMaintenance` is true. Several robots: `robots.maintenance-exclusion-state-bulk`, a read that is sent as a POST, so the host may ask for approval.
-- Entering maintenance mode does not stop what already runs on the robot. End a live intervention session or a recording first, and tell the user about a rollout in flight.
+- A robot in use does not enter maintenance mode: a claimed or live intervention session, a recording that has not ended or a running evaluation run refuses it (`robot_in_use`, 409), and nothing is changed. Tell the user what blocks it, end it with their agreement (`intervention-session`, `robot-recording`, `evaluation-job`), then enter. A rollout in flight does not block it: tell the user about it.
 
 ## Steps
 
@@ -87,7 +88,7 @@ Done when you can say: in maintenance mode or not, under which record, and what 
 `maintenance-records.create` with `workspaceId`, `robotId`, `type`, `title`, and when known `priority`, `description`, `failureCategory`, `assignedToUserId`.
 
 - `type`: `reactive` for a fault, `proactive` for service before a fault, `scheduled` for planned service.
-- `enterMaintenanceMode: true` enters maintenance mode in the same call. Say before the call: the robot goes out of service, no new work is put on it, and what already runs on it keeps running.
+- `enterMaintenanceMode: true` enters maintenance mode in the same call. Say before the call: the robot goes out of service and no new work is put on it. When the robot is in use the whole call is refused (`robot_in_use`) and no record is opened: open it without the flag when the user wants the record now.
 
 **Maintenance mode for an existing record**: say the same before the call. Then `robots.maintenance-enter` with `pathParameters` `id` (the robot) and body `{"maintenanceRecordId": "mr_..."}`. The record must belong to that robot and be neither `resolved` nor `cancelled`.
 
@@ -197,28 +198,40 @@ Downtime accrues only while the robot is in maintenance mode: a record that neve
 
 Both count records by `detectedAt` between `since` and `until` (default now). A high `unknownCostRecordCount` means the cost is understated: say so, and offer to complete those records.
 
-## Bulk maintenance
+## Many robots at once
 
-`maintenance.bulk` applies one action to many robots of a workspace in one call and returns the result at once.
+Several robots enter maintenance mode in one bulk operation, each under its own record. How a bulk operation works, from the preview to the retry, is `fleet-inventory`, step 8.
 
-| `kind` | Per robot |
-| --- | --- |
-| `create_records` | opens a `reactive` record from `recordTemplate` (`title`, `priority`); with `enterMode: true` also enters maintenance mode |
-| `enter_mode` | opens a `proactive` record and enters maintenance mode |
-| `exit_mode` | exits maintenance mode after the exit checks; no override |
+`fleet-bulk-operations.preview`:
 
 ```json
 {
   "workspaceId": "wks_...",
-  "kind": "create_records",
-  "robotIds": ["rbt_...", "rbt_..."],
-  "recordTemplate": { "title": "Replace recalled camera cable", "priority": "high" },
-  "enterMode": true
+  "kind": "lifecycleTransition",
+  "selectionExpression": { "robotIds": ["rbt_...", "rbt_..."] },
+  "changePayload": {
+    "targetState": "maintenance",
+    "maintenanceRecord": { "title": "Replace recalled camera cable", "type": "proactive", "priority": "high" }
+  }
 }
 ```
 
-- Before the call, name the robots and say how many enter maintenance mode: each of them goes out of service.
-- Read `items`: one per robot with `outcome` (`success`, `failure`, `skipped`), `reason` and `maintenanceRecordId`. A failed robot does not stop the others; the operation's `status` is `failed` only when every item failed. Report the failures by robot with their reason.
+1. `type` defaults to `proactive`, `priority` to `medium`. A robot that already has an open record with exactly this title goes into maintenance mode under that one; every other robot gets a new record.
+2. The preview changes nothing. Name the robots that would go out of service (`pending`), the ones already in maintenance (`skipped`) and the blocked ones (`failure`): `robot_in_use` with the sessions in `reasonDetails.blockers` (`kind` and `id`), or `lifecycle_transition_refused` for a robot that is not `active`.
+3. On the user's go-ahead: `fleet-bulk-operations.execute`, then `fleet-bulk-operations.items` for the outcome of each robot, and `fleet-bulk-operations.retry-failed` once the blocking sessions have ended.
+
+Records without maintenance mode are opened one by one (step 2), and each robot leaves maintenance mode by itself, through its own exit checks (step 7).
+
+## Scheduled maintenance
+
+A MaintenanceSchedule opens a record of type `scheduled` when a robot is due. rFabric checks once an hour. It opens the record only: the robot keeps working until someone puts it in maintenance mode (step 2). The first record comes one interval after the schedule is made, the next one an interval after the last one is resolved or cancelled; while one is open no second one is added.
+
+| Goal | Do |
+| --- | --- |
+| One robot, or several, every N days | the bulk change `configPatch` with `{"maintenance": {"action": "set", "calendarIntervalDays": 90}}`, for one robot too; `calendarIntervalDays` null stops it (`fleet-inventory`, step 8). Needs the role `admin` or `owner` |
+| Every robot of a fleet | `maintenance-schedules.create` with `workspaceId`, `name` (the title of its records), `scope` `fleet`, `scopeFleetId`, `cadence` `calendar`, `calendarIntervalDays`, and `assigneeUserId` when known |
+| Every robot registered from now on | the workspace's new robot defaults (`fleet-inventory`, step 9) |
+| See or stop schedules | `maintenance-schedules.list` with `workspaceId` and `scope`; `perRobotState` holds each robot's `nextDueAt` and `openRecordId`. `maintenance-schedules.delete` ends one |
 
 ## Problems
 
@@ -228,10 +241,11 @@ Both count records by `detectedAt` between `since` and `until` (default now). A 
 | `CONFLICT` (409) on cancel, `details` has `code` `maintenance_mode_interlock` | the robot is still in maintenance mode | exit it first (step 7), or cancel with `exitMaintenanceMode: true` after telling the user it skips the exit checks |
 | `VALIDATION_ERROR` (422) on a transition, `details` names a `field` | a field of another transition, or a required one is blank (`resolution`, `cancelReason`, `assigneeUserId`, `priority`, `escalationReason`) | send only that transition's fields, with the required ones |
 | `NOT_FOUND` (404) on `maintenance-records.create` | the robot is not in that workspace | use the robot's own `workspaceId` |
-| 409 or 403 on `robots.maintenance-enter` | 409: the record is final, the robot is already in maintenance mode, or its lifecycle state does not allow it (for example `enrolled`); 403: the robot is retired | read `lifecycleActions` and the exclusion state; continue the record that holds the robot |
+| `robot_in_use` (409) on `robots.maintenance-enter` or `maintenance-records.create` | a session on the robot is active; nothing was changed | `blockers` in `details` lists each `kind` (`teleoperation`, `recording`, `evaluation`) and `id`: tell the user, end it with their agreement or wait, then try again |
+| Another 409, or 403 on `robots.maintenance-enter` | 409: the record is final, the robot is already in maintenance mode, or its lifecycle state does not allow it (for example `enrolled`); 403: the robot is retired | read `lifecycleActions` and the exclusion state; continue the record that holds the robot |
 | 409 on `robots.maintenance-exit` | with `checks` in `details`: those checks are not `pass`; without: the robot is not in maintenance mode | fix the checks (step 7) or take the override decision to the user; otherwise there is nothing to exit |
 | command ends `expired` | the robot did not report an outcome | `robots.presence`; on the robot follow its log with `sudo journalctl -u rfabricd -f` (service install) and ask for what it prints |
-| 403 naming `maintenanceRecord:transition` or `maintenanceRecord:assign` | the user lacks the permission | name the permission; `member-access` finds why it is missing and what can add it |
+| 403 naming `maintenanceRecord`, `robot` or `fleet` with an action | the user lacks the permission | name the permission; `member-access` finds why it is missing and what can add it |
 
 ## Done when
 
@@ -256,6 +270,7 @@ Both count records by `detectedAt` between `since` and `until` (default now). A 
 | Escalate | `rfabric maintenance-record escalate <record-id> --assignee-user-id <user-id> --priority high --escalation-reason "..."` |
 | Resolve | `rfabric maintenance-record resolve <record-id> --resolution "..." [--failure-category <c>] [--labor-minutes <n>]` |
 | Cancel | `rfabric maintenance-record cancel <record-id> --cancel-reason "..." [--exit-maintenance-mode]` |
+| Many robots into maintenance mode | `rfabric fleet-bulk-operation preview --kind lifecycleTransition --data '{"targetState":"maintenance","maintenanceRecord":{"title":"..."}}' --robot <robot-id> --robot <robot-id>`, then `rfabric fleet-bulk-operation execute <operation-id>` |
 | Exit checks, then exit | `rfabric robot maintenance-exit-checks <robot-id>`, `rfabric robot maintenance-exit <robot-id> [--override-reason "..."]` |
 | Send a command and wait | `rfabric robot command dispatch <robot-id> --kind dataset.list --wait` |
 | Read commands | `rfabric robot command ls <robot-id>`, `rfabric robot command get <robot-id> <command-id>` |
