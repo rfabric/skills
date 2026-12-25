@@ -1,7 +1,7 @@
 ---
 name: deployment-rollout
 description: >-
-  An Artifact running on the intended robots, installed or served from rFabric compute, rolled out in stages with a failure budget and a way back. Use when asked to deploy, ship, roll out or update a model or artifact on a robot, site or fleet, do a canary, preview, approve, start, advance, pause or cancel a deployment, see why it will not start, decide what to do after robots failed in a stage, roll back, or check which version each robot runs. Not for building the Artifact: that is `artifact-build`.
+  An Artifact running on the intended robots, installed or served from rFabric compute, rolled out in stages with a failure budget and a way back. Use when asked to deploy, ship, roll out or update a model or artifact on a robot, site or fleet, do a canary, preview, approve, start, advance, pause or cancel a deployment, see why it will not start, decide what to do after robots failed in a stage, roll back, keep a robot on its version (pin), or check which version each robot runs. Not for building the Artifact: that is `artifact-build`.
 ---
 
 # Deployment rollout
@@ -18,7 +18,7 @@ A call that changes what robots run is marked **Changes robots**, with **Which**
 
 | # | Step | Who | Operations | Wait |
 | --- | --- | --- | --- | --- |
-| 1 | Pick the Artifact and the target | agent | `fleets.deployable-artifacts`, `artifacts.list`, `artifacts.get` | - |
+| 1 | Pick the Artifact and the target | agent | `fleets.deployable-artifacts`, `robots.deployable-artifacts`, `artifacts.list`, `artifacts.get` | - |
 | 2 | Dry run: robots per stage, start gates, way back | agent | `deployments.dry-run` | - |
 | 3 | Create the Deployment | agent | `deployments.create` | - |
 | 4 | Approve | another person, in the rFabric app | `deployments.approve`, `deployments.get` | their decision |
@@ -33,7 +33,7 @@ A deployment requested from Git (a `deployments` entry of rfabric.yaml, on a pro
 
 ## Before you start
 
-- **Permissions** (`introspect.whoami`): `deployment:approve` to approve and `deployment:rollback` to roll back, both as a signed-in person (a service credential is refused). The built-in roles `owner` and `admin` carry them; `operator` and `member` do not. The other steps need access to the workspace.
+- **Permissions** (`introspect.whoami`), in the deployment's workspace: `deployment:create` to dry run, create, change and delete a Deployment; `deployment:deploy` to start, advance, pause, resume, cancel, retry a robot, and pin or unpin one; `deployment:approve` to approve and `deployment:rollback` to roll back, both as a signed-in person (a service credential is refused). The built-in roles `owner` and `admin` carry all of them. `operator` and `member` only follow a rollout (`deployment:read`): when the user is one, say in the plan that an admin or owner runs it.
 - **Needs**:
   - enrolled robots that report in: `robot-enrollment`, `fleet-inventory`;
   - a `ready` Artifact whose Model is `approved` or `deployed`: `artifact-build`, `model-release`;
@@ -76,6 +76,7 @@ What happens when failed robots exceed the budget, in any stage:
 ### 1. Pick the Artifact and the target
 
 - Fleet target: `fleets.deployable-artifacts` (path: the fleet id) lists what a rollout to that fleet accepts, newest first: the `artifact`, its `model`, the `evaluationPass` precheck, `fleetDeployments` (where it runs or rolls out) and `current` (the fleet's current Artifact).
+- Robot target: `robots.deployable-artifacts` (path: the robot id; needs `artifact:read`) lists the same for one robot, with `current` the Artifact the robot confirmed it runs.
 - Other targets: `artifacts.list` with `status` `ready`, then `artifacts.get`.
 - `targetType` and `targetId`: `fleet` with a fleet id, `site` with a site id, `robot` with a robot id, or `robot_set` with `robotIds` and a `targetId` that names the set (reuse the same name later: the next deployment to that name records this one as its predecessor).
 
@@ -106,12 +107,12 @@ Show the user the report as a short table:
 
 | Field | Tell the user |
 | --- | --- |
-| `stages[].robots` | which robots change in which stage, by `robotName`; `awaitingReconnect` true: offline now, switches when it reconnects |
+| `stages[].robots` | which robots change in which stage, by `robotName`; `awaitingReconnect` true: offline now, switches when it reconnects. `robots` adds each one's `presence`, its `rfabricdVersion` and the `minimumRfabricdVersion` the Artifact needs |
 | `unresolvables` | robots that cannot take this Artifact, with the `reason` (an `rfabricd` version below the Artifact's minimum, or no matching release variant). Create refuses unless they are in `excludeRobotIds` |
-| `pinned` | robots held on their version by a pin; the rollout skips them. `robots.unpin` includes them again |
-| `gatePrechecks` | the four start gates in the order start checks them, each `pass`, `block` or `not_applicable`, with what it `checked` and the `reason` |
+| `pinned` | robots of this target held on their version by a pin; the rollout skips them. `robots.unpin` includes them again |
+| `gatePrechecks` | the four start gates in the order start checks them, each `pass`, `block` or `not_applicable`, with what it `checked` and the `reason`. `evaluation_pass` names the report it counted in `evaluationReport` (`protocolName`, `completedAt`) |
 | `requireApproval` | true: someone else must approve before start (step 4) |
-| `previousArtifact` | the name and version a rollback returns robots to. Null: this target has no previous deployment, so nothing can be rolled back; the way back is a new Deployment of the earlier Artifact |
+| `previousArtifact` | the name and version a rollback of the whole deployment returns robots to. Null: this target has no previous deployment, so nothing can be rolled back; the way back is a new Deployment of the earlier Artifact |
 | `budgetBreachAction` | `rollback` or `pause`: what a breach will do (Decisions). `rollback` needs a previous deployment; without one a breach pauses |
 | `estimatedTransferBytes` | the download size over all robots |
 
@@ -176,11 +177,12 @@ A passing `deployment_acceptance` evaluation of the Artifact or its Model also a
 | --- | --- |
 | `pending` | not sent yet (a later stage), or sent and not picked up |
 | `awaiting_reconnect` (in `effectiveStatus`) | the robot is offline; it switches when it reconnects. It does not hold up the stage and does not count as failed |
-| `downloading`, `applying` | the robot is fetching, then verifying and switching |
-| `active` | the robot runs the new Artifact |
-| `failed` | the robot did not take the Artifact and stays on the version it ran before; the robot's message is in `meta.lastError` |
-| `rolled_back` | the robot returned to the previous version, or was never sent the new one when the rollback started |
-| `waiting_for_window`, `deferred`, `attention_needed`, `expired` | reported by the robot; show the status with the target's `meta` (a deferral lists its unmet conditions) |
+| `downloading`, `applying` | the robot is fetching, then verifying and switching. `meta.downloadProgress` has `bytesDownloaded`, `bytesTotal`, `bytesPerSecond` and `etaSeconds`, refreshed about every 2 seconds |
+| `active` | the robot activated the new Artifact. It confirmed that it runs it when `healthStatus.artifactId` names it; without that id, say that what it runs is unknown |
+| `failed` | the robot did not take the Artifact; its message is in `meta.lastError`. `healthStatus.artifactId` is the Artifact it confirmed it returned to, null when it runs none: read its name and version with `artifacts.get`. Without `healthStatus`, or without its `artifactId`, it confirmed nothing: say that what it runs is unknown |
+| `rolled_back` | the robot returned to the version `healthStatus.artifactId` names (null: it runs none; without the id: unknown), or, without `meta.confirmedAt`, was never sent the new one when the rollback started |
+| `expired` | the deployment was cancelled before the robot applied the Artifact: it keeps what it ran |
+| `waiting_for_window`, `deferred`, `attention_needed` | reported by the robot; show the status with the target's `meta` (a deferral lists its unmet conditions) |
 
 A `remote` target reads differently: `applying` means its inference source was added to the robot's session (`interactiveMediaSessionId`, readable with `interactive-media-sessions.get`); `active` means the session is live and the source `ready`. `failed` carries `meta.lastError`: a robot refusal (`remote-inference`, Problems), `inference_source_left` (the source stopped while the session stayed open), `interactive_media_session_ended` (the session ended before the target was active), `roster_update_failed` (a roster change did not reach the robot, so its session was ended: check the robot, then retry the target), `interactive_media_roster_exhausted` (the robot's open session has given out every roster index: end it, then retry the target) or `interactive_media_session_start_failed`. A target whose robot a later remote deployment took over keeps its status and gets `meta.supersededByDeploymentId`.
 
@@ -202,10 +204,10 @@ The deployment becomes `active` when every robot is `active` (offline robots tha
 
 ### 8. Confirm
 
-- `deployment.compliance` with `workspaceId` and `fleetId` (without it: every robot, each against the fleet it joined last): per robot `activeArtifactName` and `activeArtifactVersion` (what the robot itself runs), `responsibleDeploymentId`, `effectiveStatus`, and `drifted` with `driftReason` (`pinned`, `offline`, `version_mismatch`, `failed`, `rolled_back`, `expired`) against the fleet's active deployment.
+- `deployment.compliance` with `workspaceId` and `fleetId` (without it: every robot, each against the fleet it joined last): per robot `activeArtifactName` and `activeArtifactVersion` (what the robot itself confirmed it runs), `responsibleDeploymentId`, `effectiveStatus` (`unknown`: the robot has not confirmed what it runs), and `drifted` with `driftReason` (`pinned`, `offline`, `version_mismatch`, `failed`, `rolled_back`, `expired`) against the fleet's active deployment.
 - `deployment.compliance-summary` with `workspaceId` (and `fleetId`) in `query`: `versionDistribution`, `driftCountByReason`, `pinnedCount`, `awaitingReconnectCount`, `totalRobots`.
 - `deployments.history`: the gates passed, who approved, advanced and paused, and each robot's last status.
-- One robot: `deployment.robots-version-timeline` (every activation, rollback and delivery attempt) and `deployment.robots-version-chain` (the deployments behind what it runs, newest first: what a rollback returns to).
+- One robot: `deployment.robots-version-timeline` (every activation, rollback and delivery attempt) and `deployment.robots-version-chain` (first what it runs, then what each rollback of that robot returns to, whichever deployment brought it).
 
 ## When robots fail
 
@@ -216,9 +218,9 @@ Read `deployments.get` and the `failed` targets (`deployment-targets.list` with 
 | `rolling_out`, `pausedAt` null, some robots `failed` | failures within the budget (or no budget); nothing stopped | fix the cause and retry those robots; advance when the stage settled; or roll back |
 | `rolling_back` or `rolled_back`, `autoRollbackExecutedAt` set | the budget was breached and rFabric rolled back: every robot that had the new Artifact returns to the previous one, earlier stages included; robots not yet sent it stay untouched. `rolling_back` lasts until each of them reported, offline ones after they reconnect | nothing to decide. The deployment is over: fix the cause, then a new Deployment |
 | `rolling_out`, `pausedAt` set, `lastError` "failure budget exceeded: ..." | the budget was breached and the rollout paused: nothing further is sent, robots already switching finish, robots that switched keep the new Artifact | 1. fix the cause, retry the failed robots, then resume. 2. roll back every robot. 3. roll back single robots |
-| `failed` | every reachable robot settled and at least one failed. Robots that are `active` keep the new Artifact; the failed ones run the previous version. Retry, resume and advance are refused | 1. roll back every robot. 2. keep it, fix the cause, and create a new Deployment for the failed robots (`robot_set`) |
+| `failed` | every reachable robot settled and at least one failed. Robots that are `active` keep the new Artifact. Resume and advance are refused; retry is not | 1. fix the cause and retry the failed robots: the deployment is `rolling_out` again. 2. roll back every robot |
 
-A paused rollout in its last stage turns `failed` as soon as its other robots settled: decide on retry before that, or use the options of `failed`.
+A paused rollout in its last stage turns `failed` as soon as its other robots settled; a retry works in both.
 
 ## Control a running rollout
 
@@ -226,17 +228,19 @@ A paused rollout in its last stage turns `failed` as soon as its other robots se
 | --- | --- | --- |
 | Hold | `deployments.pause` with `reason` | no further robot is sent the Artifact and advance is refused. Robots already sent it finish. Undo: resume |
 | Continue | `deployments.resume` | **Changes robots**. Which: robots of the current stage and earlier that have not taken the Artifact; it is sent to them again. Undo: "Roll back" |
-| Retry one robot | `deployments.targets-retry` (path `id`, `targetId`) | **Changes robots**. Which: that robot; `failed` -> `pending`, sent the Artifact again (while paused: at resume). Only while the deployment is `rolling_out`. Undo: roll back that robot |
-| Stop without undoing | `deployments.cancel` with `reason` | final: status `cancelled`, no advance and no rollback of the whole deployment afterwards. Robots already `active`, `downloading` or `applying` keep the new Artifact: the response lists them in `stillActiveTargets`. To return them, roll back each one. To stop and undo, roll back instead of cancelling |
+| Retry one robot | `deployments.targets-retry` (path `id`, `targetId`) | **Changes robots**. Which: that robot; `failed` -> `pending`, sent the Artifact again (while paused: at resume). Works while the deployment is `rolling_out` or `failed`; a `failed` one checks the start gates again, keeps its approval and goes back to `rolling_out`. Also retries a robot whose own rollback failed. Refused once another deployment is `active` on the robot since it failed (`replaced`). Undo: roll back that robot |
+| Stop without undoing | `deployments.cancel` with `reason` | final: status `cancelled`, no advance and no rollback of the whole deployment afterwards. `pending` robots are never sent it. `downloading` robots stop, delete what they fetched and keep what they ran (`expired`). `applying` robots may finish and report which one they run. `active` robots keep the new Artifact: to return them, roll back each one. To stop and undo, roll back instead of cancelling |
+| Keep a robot on its version | `robots.pin` with `reason` | **Changes no robot**: it stays on the Artifact it confirmed, and every new deployment leaves it out. A delivery already under way is not interrupted. `robots.get` `versionPin` shows the version, who pinned it, when and why. Undo: unpin |
+| Let it follow deployments again | `robots.unpin` | deploys nothing: the next deployment includes it |
 
 ## Roll back
 
-A rollback returns robots to the Artifact of `previousDeploymentId`. Read it first (`deployments.get`, then that deployment's `artifactId` with `artifacts.get`) and tell the user the name and version robots go back to. With no previous deployment there is nothing to roll back to (409, `reason` `no_predecessor` in `details`): deploy the earlier Artifact as a new Deployment instead.
+A rollback of every robot returns them to the Artifact of `previousDeploymentId`; a rollback of one robot returns it to what that robot ran before this deployment, by its own history. Read the version first (`deployments.get`, then that deployment's `artifactId` with `artifacts.get`; for one robot the second entry of `deployment.robots-version-chain`) and tell the user the name and version robots go back to. With nothing to go back to (409, `reason` `no_predecessor` in `details`), deploy the earlier Artifact as a new Deployment instead.
 
 | Scope | Call | Effect |
 | --- | --- | --- |
-| Every robot | `deployments.rollback` with `reason` | **Changes robots**. Which: every robot of this deployment that is `downloading`, `applying` or `active` switches back to the previous version; robots still `pending` are closed without a change; `failed` robots already run it. Status `rolling_back`, then `rolled_back` once every robot reported. Allowed from any status except `cancelled` and `rolled_back`. Undo: a new Deployment of the newer Artifact |
-| One robot | `deployments.targets-rollback` (path `id`, `targetId`) with `reason` | **Changes robots**. Which: that robot only; the rest of the rollout continues. Its target turns `rolled_back` when the robot reports. Undo: a new Deployment to that robot |
+| Every robot | `deployments.rollback` with `reason` | **Changes robots**. Which: every robot of this deployment that is `downloading`, `applying` or `active` switches back to the previous version; robots still `pending` are closed without a change, and `failed` robots are left as they are. Status `rolling_back`, then `rolled_back` once every robot reported. Allowed from any status except `cancelled` and `rolled_back`. Undo: a new Deployment of the newer Artifact |
+| One robot | `deployments.targets-rollback` (path `id`, `targetId`) with `reason` | **Changes robots**. Which: that robot only; the rest of the rollout continues, and an `active` or `cancelled` deployment allows it too. Refused for a target that is `failed`, `expired` or `rolled_back` (409, `reason` `illegal_transition`): it has nothing to roll back. An offline robot switches when it reconnects. Its target turns `rolled_back` when the robot reports. Undo: a new Deployment to that robot |
 
 Both need `deployment:rollback` and a signed-in person. Follow as in step 6. A `rolled_back` deployment is final. A Model whose rollout was rolled back stays `approved` or `deployed`: when it must not ship again, deprecate it with `model-release`.
 
@@ -266,7 +270,9 @@ An Environment is a tier a rollout advances through: a fleet receives an Artifac
 | 409 on approve or rollback, `reason` `approvals_pending` | the organization requires several people for this action; this one was counted (`partialApprovals`) and nothing changed yet | the remaining people repeat the call; the last one takes effect |
 | 409 on start | a start gate blocks; the message is the gate's reason | the gate table in step 2 |
 | 409 on advance | stage not settled, paused, over budget, or final stage | wait, or "When robots fail" |
-| 409 on retry, `reason` `terminal_deployment` or `not_failed` | the deployment has ended, or the robot is not `failed` | for an ended deployment: a new Deployment to those robots |
+| 409 on retry, `reason` `terminal_deployment` or `not_failed` | the deployment is `active`, `cancelled` or `rolled_back`, or the robot is not `failed` | for an ended deployment: a new Deployment to those robots |
+| 409 on retry, `reason` `replaced` | another deployment became `active` on the robot after this one failed; a retry would take it away | ask the user which Artifact the robot should run; for this one: a new Deployment to that robot |
+| 409 or 422 on `robots.pin`, `reason` `already_pinned` or `no_active_version` | it has a pin, or it has not confirmed any version | read `versionPin`; deploy to it first |
 | A robot stays `awaiting_reconnect` | it is offline | it picks the rollout up when it reconnects; to find out why it is offline: `robot-enrollment` |
 
 ## Done when
@@ -287,9 +293,11 @@ An Environment is a tier a rollout advances through: a fleet receives an Artifac
 
 | Step | CLI |
 | --- | --- |
-| What a fleet can deploy | `rfabric fleet deployable-artifacts <fleet-id>` |
+| What a fleet or robot can deploy | `rfabric fleet deployable-artifacts <fleet-id>`, `rfabric robot deployable-artifacts <robot-id>` |
 | Dry run, create | `rfabric deployment dry-run --data @<file>`, `rfabric deployment create --data @<file>`; add `--inference-placement remote [--inference-pool inference-gpu]` to run the model on rFabric compute |
 | Approve, start, advance | `rfabric deployment approve <deployment-id>`, `rfabric deployment start <deployment-id> --wait`, `rfabric deployment advance <deployment-id> --wait` |
 | Pause, resume, cancel | `rfabric deployment pause <deployment-id> --reason "<text>"`, `rfabric deployment resume <deployment-id>`, `rfabric deployment cancel <deployment-id>` |
-| Roll back | `rfabric deployment rollback <deployment-id> --reason "<text>" --wait` |
+| Retry one robot | `rfabric deployment targets-retry <deployment-id> <target-id>` |
+| Roll back | `rfabric deployment rollback <deployment-id> --reason "<text>" --wait`, one robot: `rfabric deployment targets-rollback <deployment-id> <target-id> --reason "<text>"` |
+| Pin, unpin | `rfabric robot pin <robot-id> --reason "<text>"`, `rfabric robot unpin <robot-id>` |
 | Read | `rfabric deployment get <deployment-id>`, `rfabric deployment compliance --fleet <fleet-id>` (version and drift of each robot), `rfabric deployment-target ls` (column SESSION: a `remote` target's session) |

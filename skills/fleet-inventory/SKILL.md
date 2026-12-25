@@ -49,7 +49,7 @@ Step 1 always. Then only the steps the request needs, in this order (a later ste
 
   | Change | Permission | Built-in roles |
   | --- | --- | --- |
-  | Tags, attributes, site, any field of a robot | `robot:update` | `operator`, `admin`, `owner` |
+  | Tags, attributes, site, any field of a robot, its devices | `robot:update`; moving a device to another robot needs it for both robots | `operator`, `admin`, `owner` |
   | Fleet memberships | `fleet:update` | `operator`, `admin`, `owner` |
   | Import robots | `robot:provision`, plus `fleet:update` when a row names a fleet and `robot:update` when one names a site | `operator`, `admin`, `owner` |
   | A bulk operation on more than one robot | the permission of the change (step 8), plus `fleet:bulkOperate` | `admin`, `owner` |
@@ -84,8 +84,11 @@ Read every page before you conclude:
 1. `robots.list` with `workspaceId`: name, `type`, `lifecycleState`, `tags`, `siteId` (where it is placed; null: nowhere), `subLocation` (building, floor, zone), `fleetIds` (its current fleets, the one it joined last first), `rfabricdVersion`, `versionPin`.
 2. `sites.list` and `fleets.list` with `workspaceId` for the names. A Fleet carries `siteId`, `environmentId`, `stewardId` (the member responsible for it) and `isDynamic` (true: its robots come from a rule, so nobody joins or leaves it by hand).
 3. Who was in a fleet before, and when: `fleet-memberships.list` with `fleetId` or `robotId`; a membership with `leftAt` null is current.
+4. Retired robots that can still sign in: `robots.list` with `lifecycleState` `retired`; those whose `lifecycleActions` list `decommission` still hold a valid identity. Name them and offer the decommission (`robot-enrollment`).
 
 Show the user one table: fleet, site, environment, robots in it, and the robots in no fleet. Propose changes from it; do not start creating.
+
+In the app one robot's place, devices, capabilities and settings are the pages of its Setup tab: "Placement and fleet", "Hardware and embodiment", "Capabilities", "Settings".
 
 ### 2. Sites and fleets
 
@@ -93,7 +96,7 @@ Show the user one table: fleet, site, environment, robots in it, and the robots 
 - `fleets.create`: `workspaceId`, `name`, and `siteId`, `environmentId`, `stewardId`, `description` when known. `fleets.update` changes them later.
 - `robots.placement` with `siteId`, and `subLocationId` when the site defines sub-locations, records where one robot physically is. `robots.placement-history` lists every placement; the current one has `effectiveTo` null. To take a robot off its site, use `placementChange` with `siteId` null (step 8).
 
-Tell the user: a fleet's Environment is its deployment tier (staging before production, for example). A robot that is a current member of a fleet whose Environment is named production is protected against decommissioning.
+Tell the user: a fleet's Environment is its deployment tier (staging before production, for example).
 
 ### 3. Memberships: join, move, leave
 
@@ -171,7 +174,7 @@ One change for every robot of a selection, at most 500: tags, attributes, site, 
 
 A robot takes each setting from its own value, then the fleet it joined last, workspace, organization, default; a value enforced above wins. A robot can have its own `telemetry.sampleRateHz` (samples per second), `telemetry.location.latitude`, `telemetry.location.longitude` and `telemetry.location.accuracyM` (the position it reports), and the upload rules `rfabricd.datasets.*` (`robot-recording`), except the rate cap a fleet shares.
 
-- **Read one robot**: `robots-settings.list-effective` with the robot id: `value`, `sourceScopeType` (null: the default), `enforced`.
+- **Read one robot**: `robots-settings.list-effective` with the robot id: `value`, `sourceScopeType` (null: the default), `enforced`, and what the robot itself reported: `appliedValue` per setting (missing: it reported none) and `appliedAt`. An `appliedValue` that differs from `value` has not reached the robot yet; an offline robot takes it when it reconnects.
 - **Read one setting on every robot**: `robots.settings-effective` with `key` and `query` `workspaceId`.
 - **Write**: `robots-settings.bulk-update` with `set` (`key`, `value`) and `clear` (keys to inherit again), all or nothing. Several robots: `configPatch` in step 8.
 - **New robots**: the workspace setting `robot.registrationDefaults` gives every robot registered from now on (app, CLI, CSV) its own values and a maintenance schedule. Existing robots keep theirs. `workspaces-settings.replace` with `key` `robot.registrationDefaults` writes the whole value, so read it first with `workspaces-settings.get-effective`. In the app: Robots, the `...` menu, Robot settings.
@@ -218,7 +221,7 @@ Calibration records attach camera calibration to data. `calibration-records.crea
 | --- | --- | --- |
 | `409` on a create | the record exists already: the robot is a current member of that fleet, or the `slug` is taken in the workspace | list first and reuse it |
 | `fleet-memberships.end-active` `404` | the robot has no current membership in that fleet | read `fleet-memberships.list` with `robotId` |
-| `devices.replace` `409` | the device is already retired, or sits on no robot | read the device; attach it with `devices.update` and `robotId` first |
+| `devices.replace` `409` | the device is already retired, or sits on no robot | read the device; create the new part with `devices.create` and the `robotId` |
 | `tasks.move` 422 | cycle or parent in another workspace | select a valid parent outside the subtree |
 | `tasks.delete` 409 | `references` in the error details name blockers | show those names and the informational `criteria` list; do not remove links without approval |
 | `mission-tasks.reorder` 422 | incomplete or invalid `orderedIds` | read memberships and send every membership id once |
@@ -267,7 +270,7 @@ Calibration records attach camera calibration to data. `calibration-records.crea
 | Take stock | `rfabric robot ls`, `rfabric site ls`, `rfabric fleet ls`, `rfabric fleet-membership ls` |
 | Site, fleet | `rfabric site create --field name=<name>`, `rfabric fleet create --field name=<name> --field siteId=<site-id>` |
 | Join, leave | `rfabric fleet-membership create --field fleetId=<fleet-id> --field robotId=<robot-id>`, `rfabric fleet-membership end-active --fleet <fleet-id> --robot <robot-id>` |
-| Devices | `rfabric device ls`, `rfabric device create --data @device.json` |
+| Devices | `rfabric device ls`, `rfabric device create --data @device.json`, `rfabric device replace <device-id> --serial-number <serial>` |
 | Tasks, missions | `rfabric task create --field name=<name> --field slug=<slug>`, `rfabric mission create --field name=<name> --field slug=<slug>`, `rfabric mission-task create --field missionId=<mission-id> --field taskId=<task-id>` |
 | Capabilities | `rfabric robot-task-capability create --field robotId=<robot-id> --field taskId=<task-id> --field proficiency=validated` |
 | Move and review | `rfabric task move <task-id> --parent none --position 0`, `rfabric task coverage`, `rfabric task evidence <task-id>`, `rfabric mission coverage`, `rfabric mission evidence <mission-id>` |
@@ -276,7 +279,7 @@ Calibration records attach camera calibration to data. `calibration-records.crea
 | Calibration | `rfabric calibration-record create --data @calibration.json` |
 | Layout | `rfabric list-saved-view create --data @layout.json`, `rfabric list-saved-view set-default <view-id>` |
 | Bulk change | `rfabric fleet-bulk-operation preview --kind tagAdd --data '{"tags":["bench"]}' --robot <robot-id>` (or `--selection <scope>`), then `rfabric fleet-bulk-operation execute <operation-id>`, `rfabric fleet-bulk-operation items <operation-id> --outcome failure`, `rfabric fleet-bulk-operation retry-failed <operation-id>` |
-| Robot settings | `rfabric robot settings effective <robot-id> [--fleet <fleet-id>]`, `rfabric robot settings set <robot-id> telemetry.sampleRateHz=0.5`, `rfabric robot settings unset <robot-id> <key>`, `rfabric robot settings effective-all <key>` |
+| Robot settings | `rfabric robot settings effective <robot-id> [--fleet <fleet-id>]` (column APPLIED: what the robot reported), `rfabric robot settings set <robot-id> telemetry.sampleRateHz=0.5`, `rfabric robot settings unset <robot-id> <key>`, `rfabric robot settings effective-all <key>` |
 | New robot defaults | `rfabric settings set 'robot.registrationDefaults={"settings":{},"maintenanceIntervalDays":90}' --scope-type workspace --scope-id <workspace-id>` |
 | Import, export | `rfabric robot import-template`, `rfabric robot import robots.csv --validate-only`, then without the flag; `rfabric robot export --columns name,site,fleet,status --file robots.csv` |
 | Report | `rfabric api post /api/fleet-reports/run --data @report.json` |

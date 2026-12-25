@@ -25,7 +25,7 @@ The user ends up with requests routed to the right operators, with time limits, 
 ## Before you start
 
 - **Permissions**: creating pools, SLA configs and routing rules needs access to the workspace. Setting availability, auto-assignment and the sweep need `interventionSession:control` and a signed-in person. Listing availability needs `interventionSession:view`.
-- **Confirm before each create**: pools, SLA configs and routing rules cannot be edited or deleted afterwards. Show the user the values and get their agreement first. A wrong routing rule is outranked by a new one with a higher `priorityOrder`.
+- **Confirm before each create**: pools, SLA configs and routing rules decide who is asked for every later request. Show the user the values and get their agreement first. A wrong one is corrected with `intervention-operations.update-operator-pools`, `intervention-operations.update-sla-configs` or `intervention-operations.update-routing-rules` (`enabled` false on a rule stops it), or removed with the delete operation of the same kind.
 - **Ask the user**: who is in the team (`membership.members` gives the user ids), which requests they take (by type, priority, robot or skill), and the time limits in seconds. No limit has a recommended value here: they are the team's own targets.
 
 ## Steps
@@ -90,7 +90,7 @@ Verify with the next request: read its `routingStatus` and `operatorPoolId`. A t
 ### 6. Assign and keep the queue healthy
 
 - **Auto-assign one session**: say first that an operator gets a robot they did not ask for and must open the console. Then `intervention-operations.staffing-sessions-auto-assign` with `pathParameters` `id`. For a `requested` session it claims for the first operator who is `available`, in the session's pool, carries the pool's and the session's skill tags, and holds fewer `claimed` and `live` sessions than their limit. The response has `assigned` and the `session`; `assigned` false means the session is not `requested` or nobody qualifies. Tell the assigned operator. Their availability becomes `busy`; they set it back when free.
-- **Apply the time limits now**: say first that every operator whose claim is past its release time loses that session (a `live` session is never released). Then `intervention-operations.sweep` with `workspaceId`. It flags sessions past their SLA (`slaBreachedAt` set, `routingStatus` `escalated`), releases claims past `claimAutoReleaseAt` (`claimed` back to `requested`), expires pending proposals past their time and escalates expired ones. It returns the counts `slaBreaches`, `autoReleased`, `expiredProposals`, `escalatedProposals`. Run it before you report on the queue, and report how many claims it released.
+- **Apply the time limits now**: say first that every operator whose claim is past its release time loses that session (a `live` session is never released). Then `intervention-operations.sweep` with `workspaceId`. It flags sessions past their SLA (`slaBreachedAt` set, `routingStatus` `escalated`), releases claims past `claimAutoReleaseAt` (`claimed` back to `requested`; when that operator had joined the robot's session, the models in it go to standby), expires pending proposals past their time and escalates expired ones. It returns the counts `slaBreaches`, `autoReleased`, `expiredProposals`, `escalatedProposals`. Run it before you report on the queue, and report how many claims it released.
 
 ## Problems
 

@@ -154,10 +154,10 @@ At the robot: the person says the wake phrase or presses the button; the robot p
 Your turn - rFabric app in your browser
 Why: you hear the robot's microphone and its replies; you see no camera and the robot cannot hear you.
 
-1. Open https://app.rfabric.io/open/<robotId>; the Overview shows the section "Conversation".
+1. Open https://app.rfabric.io/open/<robotId>, the Sessions tab, and under "Conversations" the live one.
 2. Choose "Listen". When the browser blocks sound, choose "Play audio".
 3. To say something, type into "Type to <robot name>" and choose Send: the robot says its answer aloud.
-4. "Stop listening" when done. "End" ends the conversation for everyone.
+4. "Stop listening" when done. "End conversation" ends it for everyone.
 
 The robot shows that someone is listening while you are.
 Bring back: nothing; tell me if the app shows an error instead of the sound.
