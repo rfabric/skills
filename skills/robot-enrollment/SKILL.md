@@ -30,7 +30,7 @@ Variants after the main path: Reprovision, Replace, Decommission.
 
 ## Before you start
 
-- **Permissions**: `robot:provision` (register a robot, mint or revoke a token), `robot:update` (rename, place), `fleet:update` (join a fleet), `robot:activate`, `robot:reprovision`, `robot:retire` (replace), `robot:decommission`. The built-in role `operator` carries all of them; `admin` and `owner` pass every check.
+- **Permissions**: `robot:provision` (register a robot, mint or revoke a token), `robot:update` (rename, place), `fleet:update` (join a fleet), `robot:activate`, `robot:reprovision`, `robot:retire` (replace), `robot:decommission`. The built-in roles `operator`, `admin` and `owner` carry all of them, unless a deny rule takes one away (`member-access`).
 - **Needs**: a Workspace (`workspace-setup`). On the robot: Linux or macOS on amd64 or arm64, a terminal (its own keyboard, or SSH from the user's laptop), sudo for a service install, outbound HTTPS (443) and MQTT over TLS (8883).
 - **Ask the user**:
 
@@ -76,7 +76,7 @@ Done when: you hold the `rbt_...` id.
 2. `robots.placement` with `siteId`: records where the robot is; earlier placements stay in its history.
 3. `fleet-memberships.create` with `fleetId` and `robotId`.
 
-Tell the user what joining the fleet means: the robot takes the fleet's settings (its upload rules among them) and gets an artifact from the fleet's next rollout, not from one already running. A robot that is a current member of a fleet whose Environment is named production is protected against decommissioning.
+Tell the user what joining the fleet means: the robot takes the fleet's settings (its upload rules among them) and gets an artifact from the fleet's next rollout, not from one already running.
 
 Done when: `robots.get` shows the Site in `siteId` and the Fleet in `fleetIds`, or the user chose none.
 
@@ -90,22 +90,24 @@ Why: the robot creates its own private key and trades a single-use token for its
 Who: a member with robot:provision (operator, admin or owner) who has sudo on the robot.
 
 1. Robot: open a terminal on it (its own keyboard, or SSH from your laptop). Keep it open.
-2. Laptop, browser: open https://app.rfabric.io/open/<robotId>. The robot shows "Not connected yet": choose "Connect it".
-3. Laptop, browser: choose "Generate token" (after an earlier token: "Generate new token"). The page shows one command
-   under "Run on the robot". It contains the token: it works once and expires in 24 hours. Paste it only into the robot's terminal.
-4. Laptop, browser: open "Install and start rfabricd" and pick the tab for the robot's system: "Linux (apt / dnf)",
-   "Homebrew" or "Binary only". Leave "Minimal build (rfabricd-core)" and "Keep the key in hardware" off.
-5. Robot terminal: run the Install command, then the command under "Run on the robot". It shows which robot and
-   workspace this machine becomes: check that they are <name> (<robotId>) and <workspace>, then answer y.
-   Then run the Start command.
-6. Laptop, browser: choose "Check connection". The page goes from "Waiting for <name>" to "<name> is connected".
+2. Laptop, browser: open https://app.rfabric.io/open/<robotId> and choose "Connect robot". The page is titled
+   "Connect <name>": check that <name> is the robot you stand at. The commands on it make the machine that runs them
+   this robot, without asking.
+3. Laptop, browser: choose "Create token" (after an earlier token: "Create new token"). The token works once and expires
+   in 24 hours. It is part of the commands on the page: paste them only into the robot's terminal.
+4. Laptop, browser: set "Install with" to the robot's system ("Linux (apt / dnf)", "Homebrew" or "Binary only") and
+   "Build" to "rfabricd, with live video". Leave "Keep the key in hardware" off.
+5. Robot terminal: copy and run the three commands under "On the robot", in order: "1. Install rfabricd",
+   "2. Enroll it", "3. Start it".
+6. Laptop, browser: leave the page open. It follows the robot by itself, from "Waiting for <name> to connect" to
+   "<name> is connected".
 
 Creates on the robot: the rfabricd program, the robot's key and certificate, and its config (table below).
-Bring back: tell me when the Start command has run. If one fails, paste its error output, not the command line (it holds the token).
+Bring back: tell me when "3. Start it" has run. If a command fails, paste its error output, not the command line (it holds the token).
 Then I: confirm the robot enrolled and is online, activate it, and send it one harmless command.
 ```
 
-Adjust action 4 to the Decisions; its choices also change the command under "Run on the robot". When the robot is the machine the user sits at (a laptop used as a bench), the browser and the terminal are on the same machine: say so and drop the laptop and robot labels.
+Adjust action 4 to the Decisions; its choices change the commands, so they come before copying. The page also offers "Activate robot" once the robot is connected: when the user chose it, step 5 is done. When the robot is the machine the user sits at (a laptop used as a bench), the browser and the terminal are on the same machine: say so and drop the laptop and robot labels.
 
 A user who would rather do it all in the app: Robots, "Add robot" walks through Details (steps 1 and 2 here, without the Site), Simulation model (optional, "Skip for now"), Connect and Verify. Continue from step 4 with the robot they registered.
 
@@ -114,17 +116,17 @@ The commands the page shows, so you can explain them and recognise errors (`<tok
 ```bash
 # Linux package: service install
 curl -fsSL https://get.rfabric.io/rfabricd.sh | sh
-sudo rfabricd provision <token> --out-dir /etc/rfabric
+sudo rfabricd provision <token> --yes --out-dir /etc/rfabric
 sudo systemctl enable --now rfabricd
 
 # Homebrew: per-user install
 brew install rfabric/tap/rfabricd
-rfabricd provision <token>
+rfabricd provision <token> --yes
 rfabricd run
 
 # Binary only: per-user install
 curl -fsSL https://get.rfabric.io/rfabricd.sh | RFABRIC_INSTALL_DIR=/usr/local/bin sh
-rfabricd provision <token>
+rfabricd provision <token> --yes
 rfabricd run
 ```
 
@@ -133,18 +135,18 @@ For `rfabricd-core`: the installer ends with `| sh -s -- --core`, the formula is
 | Command | What it does on the robot | How to undo |
 | --- | --- | --- |
 | Install | Linux package: adds the rFabric package repository (`https://linux.rfabric.io`, with sudo), installs the package, creates the `rfabric` system user and enables the service. Otherwise places the checksum-verified binary in `/usr/local/bin` | remove the package or the binary |
-| Enroll | creates a private key on the robot, exchanges the token for a certificate, and writes the certificate, the key, `/etc/rfabric/provisioned.toml` and a starting `/etc/rfabric/rfabricd.toml` (per-user install: the same files in `~/.config/rfabric`). It first shows the robot and the workspace, by name and id, and asks to continue; answering no leaves the token unused. `--yes` skips the question, for a script nobody watches | Decommission, below |
+| Enroll | creates a private key on the robot, exchanges the token for a certificate, and writes the certificate, the key, `/etc/rfabric/provisioned.toml` and a starting `/etc/rfabric/rfabricd.toml` (per-user install: the same files in `~/.config/rfabric`). With `--yes` it does not ask. Without it, it first shows the robot and the workspace, by name and id, and asks to continue; answering no leaves the token unused | Decommission, below |
 | Start | connects the robot. Service install: it restarts by itself and starts at boot. Per-user install: it runs while that terminal stays open | `sudo systemctl disable --now rfabricd`; per-user: Ctrl+C |
 
 Say these up front:
 
 - Under `sudo`, the Enroll command needs `--out-dir /etc/rfabric`. Without it the identity lands in `/root/.config/rfabric`, which the service does not read.
-- A lost, used or expired token cannot be recovered. The same page then offers "Generate new token", which replaces it; the robot stays registered.
+- The page shows a token once: after a reload it says "The token was already shown". A lost, used or expired token cannot be recovered. "Create new token" on the same page makes another, and the one still waiting stops working; the robot stays registered.
 - "Keep the key in hardware" adds `--key-backend hardware`. It is for a robot whose secure element or TPM is already set up as a PKCS#11 token; `rfabricd provision --help` lists the `--pkcs11-*` flags that name it.
 
-Without a browser: the user mints the token in their own terminal on the laptop, where the `rfabric` CLI is signed in: `rfabric robot-provisioning-token create --workspace <workspaceId> --robot <robotId>`. It prints `secret` once, so never run it from your shell: its output would enter the conversation. That value is `<token>` in the commands above, typed on the robot.
+Without a browser: the user mints the token in their own terminal on the laptop, where the `rfabric` CLI is signed in: `rfabric robot-provisioning-token create --workspace <workspaceId> --robot <robotId>`. It prints `secret` once, so never run it from your shell: its output would enter the conversation. That value is `<token>` in the commands above, typed on the robot. Leave out `--yes` there, so the user sees which robot the machine becomes before it does.
 
-A token that is no longer needed is revoked: `rfabric robot-provisioning-token list --robot <robotId> --status active`, then `rfabric robot-provisioning-token revoke <token-id>`.
+A token that is no longer needed is revoked with "Revoke token" on the same page, or `rfabric robot-provisioning-token list --robot <robotId> --status active`, then `rfabric robot-provisioning-token revoke <token-id>`.
 
 ### 4. Confirm enrollment and first connection
 
@@ -188,43 +190,45 @@ Done when: `robots.get` shows `active`.
 
 ## Reprovision: a new certificate for the same robot
 
-Use when the certificate nears its end (it is valid 365 days), the robot's disk was reimaged, its key may have leaked, or `rfabricd doctor` asks for re-enrollment. The Robot must be `active` or `enrolled`.
+Use when the certificate nears its end (it is valid 365 days), the robot's disk was reimaged, its key may have leaked, or `rfabricd doctor` asks for re-enrollment. The Robot must be `active` or `enrolled`, and not on its way to being decommissioned.
 
-1. Choose where the token appears. Recommend the app: on the robot's page, the More menu, "Re-provision identity" mints the token and opens the page of step 3 with the command. The alternative, `robots.reprovision`, returns the `secret` into this conversation: say so before the call.
-2. Through the operation only: `robots.reprovision` with `ttlSeconds` (60 to 604800; 86400 when omitted). Pick the shortest that covers the trip to the robot, for example 900 when the user sits at it. Show `secret` once in a code block, with where it goes. `robots.get` now shows `reprovisioningState` `in_progress`.
+1. Choose where the token appears. Recommend the app: on the robot's page, the More menu, "Re-provision identity" asks how long the token works (1 hour to 7 days) and for a tick at "Someone can access the robot"; "Create token" then opens the page "Renew the identity of <name>" with the two commands of point 3 ("1. Enroll it again", "2. Restart it"), filled in. The alternative, `robots.reprovision`, returns the `secret` into this conversation: say so before the call.
+2. Through the operation only: `robots.reprovision` with `ttlSeconds` (60 to 604800; 86400 when omitted). Pick the shortest that covers the trip to the robot, for example 900 when the user sits at it. Show `secret` once in a code block, with where it goes. `robots.get` shows `reprovisioningState` `in_progress` for as long as that token can be used.
 3. Your turn, robot terminal. On a robot that still holds its identity, add `--force-reprovision` to the Enroll command, then restart the running service so it loads the new certificate (service install shown; a per-user install drops `sudo` and `--out-dir`, and restarts by stopping `rfabricd run` with Ctrl+C and running it again):
 
 ```bash
-sudo rfabricd provision <token> --out-dir /etc/rfabric --force-reprovision
-sudo systemctl try-restart rfabricd
+sudo rfabricd provision <token> --yes --out-dir /etc/rfabric --force-reprovision
+sudo systemctl restart rfabricd
 ```
 
-`--force-reprovision` replaces the identity on disk in one step; without it the command stops with "device is already provisioned". Edits to `/etc/rfabric/rfabricd.toml` survive. A service that was not running is started with the Start command of step 3.
+`--force-reprovision` replaces the identity on disk in one step; without it the command stops with "device is already provisioned". Edits to `/etc/rfabric/rfabricd.toml` survive.
 
-4. Verify: `reprovisioningState` is null, then steps 4 and 6. The previous certificate is superseded.
+4. Verify: `reprovisioningState` null says only that no token waits, also when it was revoked or ran out unused. Proof is a certificate issued after this started: `rfabric robot-certificate list --robot <robot-id>`, or "Connection security" in the robot's Setup tab. Then steps 4 and 6. The certificate before it is superseded.
 
 ## Replace: new hardware takes over
 
 1. Decommission the old Robot (next section); it must be `retired`.
-2. `robots.replace` on the retired robot's id. `carryOver` (`name`, `tags`, `placement`, `memberships`, each true or false) says what the successor inherits; `name`, `type` and `serialNumber` set its own. The name of a retired robot is free to take over; its serial number stays taken, so give the new hardware's own. Model, hardware profile, config and description are always copied; its own settings, its maintenance schedule and the new robot defaults are not. The two are linked by `predecessorRobotId` and `successorRobotId`.
+2. `robots.replace` on the retired robot's id. `carryOver` (`name`, `tags`, `placement`, `memberships`, each true or false) says what the successor inherits, each true unless you send false; `name`, `type` and `serialNumber` set its own. `memberships` are the fleets the old robot is in, or, when its decommission ended them, those; never a fleet it had left before. The name of a retired robot is free to take over; its serial number stays taken, so give the new hardware's own. Model, hardware profile, config and description are always copied; its own settings, its maintenance schedule and the new robot defaults are not. The two are linked by `predecessorRobotId` and `successorRobotId`.
 3. Enroll the successor on the new hardware: steps 3 to 6 with the successor's id. It starts with `lifecycleState` null.
 
 ## Decommission: lock a robot out for good
 
-Say before the call: this cannot be undone. It revokes the robot's credential and certificates, ends its fleet memberships and retires it. The Robot record, its history and the data it recorded stay.
+Say before the call: this cannot be undone. It revokes the robot's credential and certificates, ends its fleet memberships and retires it. The Robot record, its history and the data it recorded stay. The user alone confirms it, whatever the robot's fleet or Environment: name the robot and wait for their yes.
 
-1. `robots.get`: `lifecycleActions` must list `decommission`. A robot in `maintenance` first leaves maintenance mode (`robot-maintenance`).
-2. `robots.decommission` with `{"confirm": true, "reason": "<why>"}`.
+1. `robots.get`: `lifecycleActions` must list `decommission`. It does for an `active` robot, for one whose decommission did not finish (`decommissionState` `failed` or `in_progress`), and for a `retired` robot whose identity is still valid: retiring alone revokes nothing. A robot in `maintenance` first leaves maintenance mode (`robot-maintenance`); an `enrolled` one is activated first (step 5).
+2. `robots.decommission` with `{"confirm": true, "reason": "<why>"}` (`reason` up to 255 characters). It is one operation with four steps: `confirm`, `revoke_certificates`, `end_memberships`, `retire`. In the app: the robot's Setup tab, Lifecycle, Decommission.
 3. Read the result:
 
 | Result | Meaning | Do |
 | --- | --- | --- |
-| 200 | the returned `robot` has `lifecycleState` `retired`; the `decommission` object beside it reports `authCredentialRevoked`, `refreshChainsRevoked`, `messagingPlaneRevoked`, `certificatesRevoked` and `lockoutLatencyMs` | report them |
-| 409, message names approval | the robot is a current member of a fleet whose Environment is named production, which protects it; nothing was revoked | stop and report it. The protection ends when the robot leaves that fleet, which also takes it out of the fleet's rollouts: that is the user's decision. Only on their instruction end the membership (`fleet-inventory`), then decommission again |
-| 409, message names certificate revocation | revocation was incomplete; the robot is not retired | call `robots.decommission` once more; if it fails again, report it with the `correlationId` |
+| 200 | done: `robot` has `lifecycleState` `retired`, and `decommission` lists the `steps`, each `completed`. The `outcome` of `revoke_certificates` says when each kind of access ended | report it. An access token the robot already holds can work for up to 15 more minutes |
+| 409, `reason` `revocation_incomplete` | part of the robot's access is still valid; it is not retired and `decommissionState` is `failed` | tell the user the robot can still sign in. `robots.decommission-get` shows what is open: a null time in the `outcome` of `revoke_certificates`, and its `errors`. Call `robots.decommission` again: it does only what is not done. If it fails again, report the `correlationId` and repeat it later; nothing done so far is lost |
+| 409, already being decommissioned | another call is running | poll `robots.decommission-get` until `state` is `completed` or `failed` |
 
 4. Your turn, robot terminal (service install): `sudo systemctl disable --now rfabricd` stops the service and keeps it from starting at boot. The files under `/etc/rfabric` no longer grant anything.
-5. Verify: `robots.lifecycle-history` ends with a `retired` interval whose `effectiveTo` is null; `fleet-memberships.list` with `robotId` shows no membership with `leftAt` null.
+5. Verify: `robots.decommission-get` shows `state` `completed`; `robots.get` shows `lifecycleState` `retired` and empty `fleetIds`.
+
+Until an unfinished decommission completes, the robot takes no new token and no maintenance.
 
 ## Problems
 
@@ -233,15 +237,16 @@ Say before the call: this cannot be undone. It revokes the robot's credential an
 | `robot_already_registered` (409) on create, rename or replace | another robot of the workspace holds the name or the serial number | `conflicts` in `details` lists each `field` with the `robotId` and `robotName` that holds it. The same serial number is most likely the same machine: continue with that Robot. The same name: ask the user for another |
 | `EXTERNAL_KEY_CONFLICT` (409) | the external key is bound to another record | use that one, or another key |
 | `lifecycleState` stays null | the Enroll command did not succeed | ask for its error output (not the command line) |
-| Enroll shows another robot or workspace | the command was made for another robot | answer no, then take the command from the right robot's page |
-| Enroll: token expired, revoked or already used | a token works once, for 24 hours | "Generate new token" on the page of step 3, run Enroll again |
+| The machine enrolled as another robot, or Enroll without `--yes` shows another one | the command came from another robot's page | asked to continue: answer no. Already enrolled: take the token from the right robot's page and enroll again with `--force-reprovision`; the other Robot then needs its own machine enrolled, or a decommission |
+| Enroll: token expired, revoked or already used | a token works once, for 24 hours | "Create new token" on the page of step 3, run Enroll again |
 | Enroll: "device is already provisioned" | this machine already holds an identity | same Robot: Reprovision. Another Robot's identity: add `--force-reprovision` only after the user confirms the machine changes robot |
 | Enroll: "hardware key backend selected but no PKCS#11 module configured" | "Keep the key in hardware" was on | turn it off and copy the command again, or add the `--pkcs11-*` flags from `rfabricd provision --help` |
 | Install: no `rfabricd` build for this platform | the installer never falls back by itself | decide on `rfabricd-core` with the user |
 | `enrolled`, presence `data` null | the service is not running, or the identity is in `/root/.config/rfabric` | on the robot: `sudo systemctl enable --now rfabricd`, then `sudo journalctl -u rfabricd -f` and ask for what it prints. Wrong directory: Reprovision with `--out-dir /etc/rfabric` |
 | Presence `offline` or `stale`, or the command `expired` | the robot cannot reach rFabric | on the robot: `sudo -u rfabric rfabricd --config /etc/rfabric/rfabricd.toml doctor` (per-user install: `rfabricd doctor`). It checks the certificate, the clock, sign-in, API access and the messaging connection, each with a fix. `fleet-monitoring`, step 3, tells a planned stop from a lost connection |
 | `robots.confirm-activation` 409 | the robot is not `enrolled` | read `lifecycleState`: null means step 3 is not done, `active` means nothing to do |
-| `robots.reprovision` 409 | the robot is not `active` or `enrolled` | never enrolled: step 3. `retired`: Replace |
+| `robots.reprovision` or "Create token" 409 | the robot is not `active` or `enrolled`, or its decommission was started | never enrolled: step 3. `retired`: Replace. `decommissionState` set: finish the decommission |
+| `robots.decommission` 409, `lifecycleActions` without `decommission` | in maintenance mode, not activated, or nothing left to revoke | Decommission, point 1; `decommissionState` `completed` means it is done |
 | `robots.replace` 409, general `CONFLICT` | the predecessor is not `retired`, or already has a successor | decommission first; read `successorRobotId` |
 | 403 naming a permission | the user's role lacks it | name the permission; `member-access` finds why it is missing and what can add it |
 
@@ -251,7 +256,7 @@ Say before the call: this cannot be undone. It revokes the robot's credential an
 - [ ] `robots.presence`: `status` `online`, `freshness` `live`.
 - [ ] `robots.get-commands`: the command is `succeeded`.
 - [ ] Placement as the user chose: `robots.get` shows the Site in `siteId` and the Fleet in `fleetIds`.
-- [ ] Variants: Reprovision ends with `reprovisioningState` null and the robot `online`; Decommission with `lifecycleState` `retired`.
+- [ ] Variants: Reprovision ends with a newer certificate and the robot `online`; Decommission with `state` `completed` in `robots.decommission-get`.
 
 ## Next
 
@@ -277,4 +282,5 @@ Commands that print a secret are for the user's own terminal on every host: run 
 | Certificates | `rfabric robot-certificate list` |
 | Reprovision (prints `secret` once) | `rfabric robot reprovision <robot-id> [--ttl-seconds <n>]` |
 | Replace | `rfabric robot replace <retired-robot-id> [--name <name>] [--serial-number <serial>]` |
-| Decommission | `rfabric api post /api/robots/<robot-id>/decommission --data '{"confirm":true,"reason":"..."}'` |
+| Decommission | `rfabric robot decommission <robot-id> [--reason "..."] --confirm`. Exit code 6: some access is still valid, run it again |
+| Read a decommission | `rfabric robot decommission-get <robot-id>` |

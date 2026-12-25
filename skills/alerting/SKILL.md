@@ -30,7 +30,7 @@ A question about one alert needs steps 1 and 2. Steps 3 to 5 change the alert an
 
 ## Before you start
 
-- **Permissions**: access to the workspace of the alert. Among the built-in roles, `owner`, `admin` and `operator` carry every alert action; `member` reads, acknowledges and resolves. A metric alert rule needs `training:launch` (member, operator, admin, owner) and write access to the workspace. A chat routing rule and its test need `integration:create` and `integration:verify` (operator, admin, owner); giving rFabric the Slack bot token needs an organization `owner` or `admin`.
+- **Permissions**: access to the workspace of the alert to read it; `alert:acknowledge` to acknowledge and `alert:resolve` to resolve, both carried by the built-in roles `owner`, `admin`, `operator` and `member`. A metric alert rule needs `training:launch` (member, operator, admin, owner) and write access to the workspace. A chat routing rule and its test need `integration:create` and `integration:verify` (operator, admin, owner); giving rFabric the Slack bot token needs an organization `owner` or `admin`.
 - **Needs**: nothing to set up for alerts rFabric raises itself.
 - **Ask the user**:
 
@@ -47,7 +47,7 @@ A question about one alert needs steps 1 and 2. Steps 3 to 5 change the alert an
 
 `alerts.list` with `workspaceId`, `status` `firing` and `sort` `firedAt:desc`; then the same with `status` `acknowledged` for the alerts someone already took. Read every page.
 
-- Filter by `workspaceId`, `status`, `severity`, `alertRuleId` only: another filter is refused (400). Narrow further by reading the pages.
+- Filters: `workspaceId`, `status`, `severity`, `alertRuleId`, `scopeLevel`, `robotId` (the alerts of one robot) and `since` (fired from that time on). Another one is refused (400).
 - `severity`: `info`, `warning`, `error`, `critical`.
 
 Show one table, most severe first: title, severity, status, since when (`firedAt`), what it is about (step 2), who has it (`acknowledgedBy`, as a name from `identity.account-display`). No open alert is a result too: say so and stop.
@@ -192,7 +192,7 @@ The app lists the workspace's chat routing rules, each with Send test, under Int
 | Signal | What it means | Do |
 | --- | --- | --- |
 | `NOT_FOUND` (404) on an alert | the id is wrong or the alert is not in a workspace the user can reach | find it again with `alerts.list` |
-| 403 on an alert | the user has no access to that workspace | name the workspace; `member-access` finds why it is out of reach and what can add it |
+| 403 `permission_denied` on acknowledging or resolving | the user lacks `alert:acknowledge` or `alert:resolve` in that workspace | name the permission; `member-access` finds why it is missing and what can add it |
 | The alert is still `firing` after the fix | nobody resolved it | resolve it (step 5) |
 | A new alert with the same title right after resolving | the condition still holds | the cause is not fixed: go back to step 2 with the new alert |
 | `VALIDATION_ERROR` (422), `field` in `details` naming a `predicate` field | an unknown `kind`, a `window` outside 1 to 1000, or a field the kind needs is missing | correct that field |

@@ -15,7 +15,10 @@ export function reasonsIn(text) {
   return [...text.matchAll(REASONS)].flatMap(([, first, rest]) => [first, ...[...rest.matchAll(/`([a-z][a-z0-9_]*)`/g)].map(([, each]) => each)])
 }
 
-/** Whether an OpenAPI document names `reason`: as a code span in any text of it, or as a string value (an enum entry). */
+/**
+ * Whether an OpenAPI document names `reason`: as a code span in any text of it, alone or as
+ * `details.reason: <reason>`, or as a string value (an enum entry).
+ */
 export function documented(document) {
   const strings = []
   const seen = new Set()
@@ -28,6 +31,7 @@ export function documented(document) {
   walk(document)
   const text = strings.join('\n')
   const values = new Set(strings)
+  for (const [, reason] of text.matchAll(/`details\.reason: '?([a-z][a-z0-9_]*)'?`/g)) values.add(reason)
   return (reason) => values.has(reason) || text.includes(`\`${reason}\``)
 }
 
@@ -68,10 +72,14 @@ test('the reason reader of these tests takes one or several reasons, and the che
     ['free_plan_currency_mismatch', 'free_plan_not_found', 'invoice_not_collectable'],
   )
   const isDocumented = documented({
-    paths: { '/a': { post: { responses: { 409: { description: 'The invoice is paid (`invoice_not_collectable`)' } } } } },
+    paths: {
+      '/a': { post: { responses: { 409: { description: 'The invoice is paid (`invoice_not_collectable`)' } } } },
+      '/b': { post: { responses: { 409: { description: 'The robot has a pin (`details.reason: already_pinned`)' } } } },
+    },
     components: { schemas: { Reason: { type: 'string', enum: ['free_plan_not_found'] } } },
   })
   assert.equal(isDocumented('invoice_not_collectable'), true)
+  assert.equal(isDocumented('already_pinned'), true)
   assert.equal(isDocumented('free_plan_not_found'), true)
   assert.equal(isDocumented('quota_lift_out_of_bounds'), false)
 })

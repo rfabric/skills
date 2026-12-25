@@ -206,7 +206,7 @@ Copies with `disposition` `external-reported` are in the user's own storage and 
 Variants:
 
 - **A few named entities, now**: `retention.verified-deletion` with `workspaceId` and `entityRefs`. There is no preview operation: show the user the exact list, say that it cannot be undone, and call on their yes. It returns one attestation per entity (`attestationId`, `erasedFields`, `executedAt`, `executedBy`) in `attestations`, and in `held` the refs it skipped because a hold covers them.
-- **Decommissioned robots**: `compliance.robot-dispositions` with `organizationId`, `robotIds`, `rationale` and `disposition` records what happens to their data: `retain` (normal retention applies) or `accelerate`, which also opens a draft erasure case per robot scoped by `robotIds` alone (`erasureCaseId`). Enumerate that case and check it as in point 4 before anything is executed.
+- **Decommissioned robots**: decommissioning (`robot-enrollment`) ends a robot's access and keeps all its data. `robots.decommission-get` with `state` `completed` says that the access has ended; until then the robot can still send data. `compliance.robot-dispositions` with `organizationId`, `robotIds`, `rationale` and `disposition` records what happens to their data: `retain` (normal retention applies) or `accelerate`, which also opens a draft erasure case per robot scoped by `robotIds` alone (`erasureCaseId`). Enumerate that case and check it as in point 4 before anything is executed.
 - **Check afterwards**: `integrity-reports.workspaces-run`, then `integrity-reports.get` until `status` is `completed`: `violations` lists references that now point at nothing.
 
 ### 6. Approve a cross-region transfer

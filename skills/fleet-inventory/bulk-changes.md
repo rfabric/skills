@@ -34,7 +34,7 @@ A scope expression selects robots. Every key is optional; keys combine with AND:
 | `membershipAssign`, `membershipEnd` | `{"fleetId": "flt_..."}` | joins or leaves this fleet, the others stay | `fleet:update` |
 | `membershipMove` | `{"toFleetIds": ["flt_..."]}` | ends up in exactly these fleets (empty: none); `fromFleetIds` limits which ones it leaves; all robots or none | `fleet:update` |
 | `lifecycleTransition` | `{"targetState": "active"}` | puts it in service. Only for robots in `enrolled`: one that never enrolled would read `active` without an identity | `robot:activate` |
-| `lifecycleTransition` | `{"targetState": "retired", "reason": "..."}` | leaves service for good. Its credentials stay valid; to lock a robot out use Decommission in `robot-enrollment` | `robot:retire` |
+| `lifecycleTransition` | `{"targetState": "retired", "reason": "..."}` | leaves service for good. Its credentials stay valid; to lock a robot out use Decommission in `robot-enrollment`, which also works on a robot retired this way | `robot:retire` |
 | `lifecycleTransition` | `{"targetState": "maintenance", "maintenanceRecord": {"title": "..."}}` | out of service under a maintenance record: `robot-maintenance`, Many robots at once | `robot:maintenance`, `maintenanceRecord:create` |
 | `configPatch` | `{"settings": {"telemetry.sampleRateHz": {"action": "set", "value": 0.5}}, "maintenance": {"action": "set", "calendarIntervalDays": 90}}` | its own settings and scheduled maintenance (`SKILL.md`, step 9). `{"action": "inherit"}` drops the robot's own value; leave out what stays | role `admin` or `owner` |
 

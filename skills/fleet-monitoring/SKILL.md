@@ -38,7 +38,7 @@ Health check: steps 1 to 5. Failure investigation: steps 6 to 8, using 3 and 4 f
 
 ## Before you start
 
-- **Permissions**: `robot:read` and access to the workspace for robots, presence, performance and telemetry; every built-in role has it, a custom role, a service credential or a deny rule may not. Vital limits and dashboard definitions need access to the workspace only. The audit history in step 7 needs `auditLog:read`, carried by the roles `owner`, `admin` and `auditor`; without it skip those two calls and say the audit trail was not read.
+- **Permissions**: `robot:read` and access to the workspace for robots, presence, performance and telemetry; every built-in role has it, a custom role, a service credential or a deny rule may not. Deployments (steps 2 and 7) need `deployment:read`, which `owner`, `admin`, `operator` and `member` carry. Vital limits and dashboard definitions need access to the workspace only. The audit history in step 7 needs `auditLog:read`, carried by the roles `owner`, `admin` and `auditor`; without it skip those two calls and say the audit trail was not read.
 - **Needs**: at least one enrolled robot running `rfabricd` (`robot-enrollment`). Fleets come from `fleet-inventory`. Deployments come from `deployment-rollout`.
 - **Ask the user**:
 
@@ -90,7 +90,7 @@ Done when: the user has the counts, the robots that need attention with the reas
 
 ### 2. Find robots behind on deployments
 
-`deployment.compliance` with `workspaceId`, and `fleetId` when the user asked about one fleet. One row per robot: `activeArtifactName` and `activeArtifactVersion` (what the robot itself runs), `responsibleDeploymentId`, `effectiveStatus`, `drifted`, `driftReason`.
+`deployment.compliance` with `workspaceId`, and `fleetId` when the user asked about one fleet. One row per robot: `activeArtifactName` and `activeArtifactVersion` (what the robot itself confirmed it runs), `responsibleDeploymentId`, `effectiveStatus` (`unknown`: it has confirmed nothing), `drifted`, `driftReason`.
 
 - A robot is `drifted` when its version differs from the active deployment of its fleet: the fleet it joined last, or the one in `fleetId`.
 - `driftReason`: `pinned` (the robot has a version pin, intended), `offline` (waiting for the robot to reconnect), `version_mismatch` (the one to act on).
@@ -165,7 +165,7 @@ Done when: the user knows what the robots reported in the window and which event
 Use a stream when the user is waiting for something to happen (a robot to come back after a reboot, a load test). One `call_operation` reads the stream for `streamSeconds` (1 to 50, default 15) and returns the events it saw; call again to keep watching.
 
 - `workspaces.presence-stream`: first a `snapshot` with every robot's presence, then one `presence` event per change.
-- `robots.telemetry-stream`: first a `snapshot` (presence, performance, sensor), then `presence`, `performance` and `sensor` events as the robot reports.
+- `robots.telemetry-stream`: first a `snapshot` (presence, performance, sensor), then `presence`, `performance` and `sensor` events as the robot reports, and `dataset_inventory` with the recordings it holds (`robot-recording`).
 
 Tell the user how long each read lasts and how long you will keep watching, for example "Watching rbt_... for 50 seconds at a time, up to 5 minutes". No event in a read means nothing changed in that time.
 
@@ -187,7 +187,7 @@ State the anchor to the user before going on: robot, moment, and the window you 
 | Question | Operation | Read |
 | --- | --- | --- |
 | Which version ran at that moment | `deployment.robots-version-timeline` with `from` and `to` | the last `activation` or `rollback` entry before the moment: `deploymentId`, `artifactVersion`, `status`; `attempt` entries show delivery attempts and their phases |
-| What would a rollback return to | `deployment.robots-version-chain` | deployments behind the running version, newest first |
+| What would a rollback return to | `deployment.robots-version-chain` | first what the robot runs, then what each rollback of it returns to |
 | The deployment itself | `deployments.get` | artifact, status, who started it |
 | Was it in service | `robots.lifecycle-history` | the state interval covering the moment (`enrolled`, `active`, `maintenance`, `retired`), actor and reason |
 | Where was it | `robots.placement-at` with `at` | the site placement in effect |
@@ -207,6 +207,7 @@ A change shortly before the failure (a deployment activation, a configuration ed
 | Recordings | `episodes.list` | `robotId`, `capturedAtFrom`, `capturedAtTo`; add `hasIntervention` for the ones a human corrected |
 | What it did by itself | `robots.task-execution-runs` | `robotId`, `since`, `until`; a `failed` or `aborted` run carries its `failureReason` |
 | Human takeovers | `intervention-sessions.list` | `workspaceId`, `robotId`; keep the ones whose `requestedAt` falls in the window |
+| Alerts about it | `alerts.list` | `workspaceId`, `robotId`, `since`; `alerting` handles them |
 | Their outcomes | `intervention-events.list` | `robotId` or `deploymentId`; `outcome` is `success`, `partial`, `failure`, `terminate` or `rerecord` |
 | Evaluations on the robot | `evaluation-runs.list` | `workspaceId`, `robotId`, `sort` `startedAt:desc`; keep the runs whose `startedAt` is in the window |
 | The chain behind the version | `lineage.get` | path `id` the deployment id, `direction` `up`, `mode` `summary` first |
