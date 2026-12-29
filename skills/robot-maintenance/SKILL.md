@@ -69,7 +69,7 @@ A robot in maintenance mode is held out of operation until it exits:
 
 - The robot's `lifecycleState` is `maintenance` and its `lifecycleActions` list `exitMaintenance`. Activating, retiring and decommissioning it are refused (409) until it exits. The other way round, a robot whose decommission was started takes no maintenance mode.
 - `robots.resolve`, which selects robots by scope, returns `active` robots unless asked otherwise, so it leaves the robot out.
-- The rFabric app calls it "out of service": on the robot's page "Start maintenance" opens a record, and "Take out of service now" in it enters maintenance mode; "Return to service" on the resolved record exits it. The operator console does not start a session on the robot.
+- The rFabric app calls it "out of service": under Maintenance, "Start maintenance" opens a record, and "Take out of service now" in it enters maintenance mode; "Return to service" on the resolved record exits it. The operator console does not start a session on the robot.
 - Before you put a deployment, an evaluation run, a recording or an intervention session on a robot, read `robots.maintenance-exclusion-state` (`inMaintenance`, the holding `maintenanceRecordId`, `modeIntervalStartedAt`) and do not schedule the work while `inMaintenance` is true. Several robots: `robots.maintenance-exclusion-state-bulk`, a read that is sent as a POST, so the host may ask for approval.
 - A robot in use does not enter maintenance mode: a claimed or live intervention session, a recording that has not ended or a running evaluation run refuses it (`robot_in_use`, 409), and nothing is changed. Tell the user what blocks it, end it with their agreement (`intervention-session`, `robot-recording`, `evaluation-job`), then enter. A rollout in flight does not block it: tell the user about it.
 
@@ -231,7 +231,7 @@ A MaintenanceSchedule opens a record of type `scheduled` when a robot is due. rF
 
 | Goal | Do |
 | --- | --- |
-| One robot | `maintenance-schedules.create` with `workspaceId`, `name` (the title of its records), `scope` `robot`, `scopeRobotId`, `cadence` `calendar`, `calendarIntervalDays`, and `leadMargin`, `assigneeUserId` when known. In the app: the robot's Setup tab, Maintenance, "Add schedule" |
+| One robot | `maintenance-schedules.create` with `workspaceId`, `name` (the title of its records), `scope` `robot`, `scopeRobotId`, `cadence` `calendar`, `calendarIntervalDays`, and `leadMargin`, `assigneeUserId` when known. In the app: Maintenance > Add schedule |
 | Every robot of a fleet | the same with `scope` `fleet` and `scopeFleetId` instead of `scopeRobotId` |
 | Several robots, every N days | the bulk change `configPatch` with `{"maintenance": {"action": "set", "calendarIntervalDays": 90}}`; `calendarIntervalDays` null stops it (`fleet-inventory`, step 8) |
 | Every robot registered from now on | the workspace's new robot defaults (`fleet-inventory`, step 9) |

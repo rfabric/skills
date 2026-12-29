@@ -192,7 +192,7 @@ Done when: `robots.get` shows `active`.
 
 Use when the certificate nears its end (it is valid 365 days), the robot's disk was reimaged, its key may have leaked, or `rfabricd doctor` asks for re-enrollment. The Robot must be `active` or `enrolled`, and not on its way to being decommissioned.
 
-1. Choose where the token appears. Recommend the app: on the robot's page, the More menu, "Re-provision identity" asks how long the token works (1 hour to 7 days) and for a tick at "Someone can access the robot"; "Create token" then opens the page "Renew the identity of <name>" with the two commands of point 3 ("1. Enroll it again", "2. Restart it"), filled in. The alternative, `robots.reprovision`, returns the `secret` into this conversation: say so before the call.
+1. Choose where the token appears. Recommend the app: under Config > Connection security, "Re-provision identity" asks how long the token works (1 hour to 7 days) and for a tick at "Someone can access the robot"; "Create token" then opens the page "Renew the identity of <name>" with the two commands of point 3 ("1. Enroll it again", "2. Restart it"), filled in. The alternative, `robots.reprovision`, returns the `secret` into this conversation: say so before the call.
 2. Through the operation only: `robots.reprovision` with `ttlSeconds` (60 to 604800; 86400 when omitted). Pick the shortest that covers the trip to the robot, for example 900 when the user sits at it. Show `secret` once in a code block, with where it goes. `robots.get` shows `reprovisioningState` `in_progress` for as long as that token can be used.
 3. Your turn, robot terminal. On a robot that still holds its identity, add `--force-reprovision` to the Enroll command, then restart the running service so it loads the new certificate (service install shown; a per-user install drops `sudo` and `--out-dir`, and restarts by stopping `rfabricd run` with Ctrl+C and running it again):
 
@@ -203,7 +203,7 @@ sudo systemctl restart rfabricd
 
 `--force-reprovision` replaces the identity on disk in one step; without it the command stops with "device is already provisioned". Edits to `/etc/rfabric/rfabricd.toml` survive.
 
-4. Verify: `reprovisioningState` null says only that no token waits, also when it was revoked or ran out unused. Proof is a certificate issued after this started: `rfabric robot-certificate list --robot <robot-id>`, or "Connection security" in the robot's Setup tab. Then steps 4 and 6. The certificate before it is superseded.
+4. Verify: `reprovisioningState` null says only that no token waits, also when it was revoked or ran out unused. Proof is a certificate issued after this started: `rfabric robot-certificate list --robot <robot-id>`, or Config > Connection security on the robot page. Then steps 4 and 6. The certificate before it is superseded.
 
 ## Replace: new hardware takes over
 
@@ -216,7 +216,7 @@ sudo systemctl restart rfabricd
 Say before the call: this cannot be undone. It revokes the robot's credential and certificates, ends its fleet memberships and retires it. The Robot record, its history and the data it recorded stay. The user alone confirms it, whatever the robot's fleet or Environment: name the robot and wait for their yes.
 
 1. `robots.get`: `lifecycleActions` must list `decommission`. It does for an `active` robot, for one whose decommission did not finish (`decommissionState` `failed` or `in_progress`), and for a `retired` robot whose identity is still valid: retiring alone revokes nothing. A robot in `maintenance` first leaves maintenance mode (`robot-maintenance`); an `enrolled` one is activated first (step 5).
-2. `robots.decommission` with `{"confirm": true, "reason": "<why>"}` (`reason` up to 255 characters). It is one operation with four steps: `confirm`, `revoke_certificates`, `end_memberships`, `retire`. In the app: the robot's Setup tab, Lifecycle, Decommission.
+2. `robots.decommission` with `{"confirm": true, "reason": "<why>"}` (`reason` up to 255 characters). It is one operation with four steps: `confirm`, `revoke_certificates`, `end_memberships`, `retire`. In the app: Config > Lifecycle > Decommission.
 3. Read the result:
 
 | Result | Meaning | Do |

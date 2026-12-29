@@ -88,7 +88,7 @@ Read every page before you conclude:
 
 Show the user one table: fleet, site, environment, robots in it, and the robots in no fleet. Propose changes from it; do not start creating.
 
-In the app one robot's place, devices, capabilities and settings are the pages of its Setup tab: "Placement and fleet", "Hardware and embodiment", "Capabilities", "Settings".
+On the robot page, open Embodiment for devices or Capabilities for tasks and missions. Config holds "Placement and fleet" and "Settings".
 
 ### 2. Sites and fleets
 

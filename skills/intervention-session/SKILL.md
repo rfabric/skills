@@ -16,7 +16,7 @@ The user ends up with a robot recovered or driven by a person, and a session tha
 - **Proposal** (`ivpr_...`): an action one participant proposes and another approves or rejects.
 - **InteractiveMediaSession** (`ims_...`): the robot's room (video, control, recording). Starting an intervention attaches it to the robot's open session, or starts one; `interactiveMediaSessionId` on the intervention names it. One session can hold several interventions and the models driving the robot (`remote-inference`).
 
-You prepare and follow the session. The person drives, in the operator console of the rFabric app. You never send motion, and you do not join the video. Someone who only wants to watch the cameras needs no intervention session, only `interactiveMediaSession:view`: in the app, "Watch" in the robot's Sessions tab, or Robots, view Live, for all robots. Cameras are on while an operator or a model is in the robot's session.
+You prepare and follow the session. The person drives, in the operator console of the rFabric app. You never send motion, and you do not join the video. Someone who only wants to watch the cameras needs no intervention session, only `interactiveMediaSession:view`: in the app, "Watch" in Live control on the robot page, or Robots, view Live, for all robots. Cameras are on while an operator or a model is in the robot's session.
 
 Apply `rfabric-basics` throughout: it defines what to tell the user at each moment and how to call rFabric.
 
@@ -207,7 +207,7 @@ Fill the limits from step 5; on the shortest path leave that line out. When you 
 ### 7. Follow, hand off, release, decide proposals
 
 - **Follow**: `intervention-sessions.get` every 15 to 30 seconds while `live`; report status changes, not polls. `intervention-operations.sessions-participants` lists who is in the session with `role`, `status` and `handoffStatus`.
-- **Observe**: `intervention-sessions.observe` adds the user as an `observer` without control. Call it once: each call adds a participant record. An observer follows the session's state, timeline and proposals; the live video is under "Watch" in the robot's Sessions tab.
+- **Observe**: `intervention-sessions.observe` adds the user as an `observer` without control. Call it once: each call adds a participant record. An observer follows the session's state, timeline and proposals; the live video is under "Watch" in Live control on the robot page.
 - **Hand off** a `live` session the user controls:
   1. `intervention-sessions.handoff-candidates` lists who may take over (`userId`, `name`). Let the user choose; anyone else is refused.
   2. Say that they keep control until the other operator accepts, then `intervention-sessions.handoff` with `targetUserId`. One offer at a time.

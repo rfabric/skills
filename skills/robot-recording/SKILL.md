@@ -8,8 +8,8 @@ description: >-
 
 The user ends up with recordings made on a robot that arrive in the workspace as a Dataset with episodes, without copying files by hand. The entities:
 
-- **Recording profile**: the Robot's saved recording command, its environment, data root, format and timeouts. In the app: "Recording setup" in the More menu of the robot's page.
-- **Upload rule**: one setting that says how `rfabricd` uploads recordings (auto-upload, skip patterns, windows); "Upload rules" in the robot's "Data on robot" tab. The robot's own value applies, then its fleet's, the workspace's, the organization's, the default.
+- **Recording profile**: the Robot's saved recording command, its environment, data root, format and timeouts. In the app: Data on Robot > Recording setup.
+- **Upload rule**: one setting that says how `rfabricd` uploads recordings (auto-upload, skip patterns, windows); "Upload rules" in Data on Robot. The robot's own value applies, then its fleet's, the workspace's, the organization's, the default.
 - **RecordingSession** (`rec_...`): one run of the recording profile on the robot, started from rFabric.
 - **UploadGroup** (`ugrp_...`): all files of one recording, uploaded as a unit into the workspace's data storage. A complete group starts a **DatasetImport** (`dsi_...`), which moves its files into the **Dataset** (`ds_...`) it creates. Uploaded files that nothing imports, converts or uses are deleted 7 days after their upload group ends; the recording stays on the robot until `deleteVerifiedAfterDays` (step 4) removes it.
 - **CollectionCampaign** (`ccmp_...`): an episode target over a time window, counted as episodes arrive.
@@ -213,7 +213,7 @@ For auto-upload off, an aborted session the user wants after all, or a failed up
 3. The response carries `operationId`. Poll `operations.get`: `succeeded` has `result.datasetIds`; `failed` has the robot's or the import's `error`.
 4. Free the robot's disk only when the user asks. Say first that the recording is deleted from the robot for good and its copy in the workspace stays. Then `robots.create-commands` with body `{"kind": "dataset.delete", "data": {"dataset_id": "<datasetId>"}}`. The robot refuses unless the recording is `uploaded` and rFabric confirms the copy is complete and imported.
 
-In the app: the robot's "Data on robot" tab, with "Upload", "Retry upload" and "Free space" per recording.
+In the app: Data on Robot, with "Upload", "Retry upload" and "Free space" per recording.
 
 ## Collection campaign
 
