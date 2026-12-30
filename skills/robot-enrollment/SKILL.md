@@ -90,7 +90,7 @@ Why: the robot creates its own private key and trades a single-use token for its
 Who: a member with robot:provision (operator, admin or owner) who has sudo on the robot.
 
 1. Robot: open a terminal on it (its own keyboard, or SSH from your laptop). Keep it open.
-2. Laptop, browser: open https://app.rfabric.io/open/<robotId> and choose "Connect robot". The page is titled
+2. Laptop, browser: open https://app.rfabric.io/open/<robotId>, then choose Activity > Connect robot. The page is titled
    "Connect <name>": check that <name> is the robot you stand at. The commands on it make the machine that runs them
    this robot, without asking.
 3. Laptop, browser: choose "Create token" (after an earlier token: "Create new token"). The token works once and expires
