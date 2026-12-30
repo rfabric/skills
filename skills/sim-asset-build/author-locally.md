@@ -55,7 +55,7 @@ A version accepts content once: a fix is another version (step 5).
 
 ### 5. Check validation and previews
 
-Validation and previews run after each upload. Read the version with `sim-assets.list-versions` until they settle, as step 4 of `SKILL.md` describes, and show the user one table (version, validation, qualification) and the preview files to look at.
+Validation runs after each upload, and the previews are built once it passes. Read the version with `sim-assets.list-versions` until it has settled, as step 4 of `SKILL.md` describes, and show the user one table (version, validation, qualification) and where to look at the previews.
 
 A `fail` check cannot be repaired in place: fix the files, create a new version (step 4), and deprecate nothing yet, since a draft can simply be left unused. A scene that depends on a fixed object needs a new version too, with the new object version as its dependency.
 

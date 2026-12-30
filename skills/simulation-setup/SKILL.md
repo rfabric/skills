@@ -175,7 +175,7 @@ Validation starts on its own when a version's content is stored. It checks the c
 1. Read the version (`sim-assets.versions-list`, or `sim-assets.list-versions` of one asset). In `validationResults`:
    - `checks`: each `pass`, `warn` or `fail` with a message naming the problem. Report every `fail` and `warn` to the user in their words.
    - `inventory`: the names of the bodies, joints, sites, cameras, sensors and keyframes the content declares. Scenarios must use these names exactly; give them to the user when they write a scenario.
-   - `grantedLevel` and the version's `qualification`: `visual_preview` or `perception_eval` come from validation once both previews are ready.
+   - `grantedLevel` and the version's `qualification`: validation grants `visual_preview` or `perception_eval` as it completes, and null after a `fail` check. The previews are built afterwards and do not change it.
 2. Nothing recorded yet: the run is its newest Operation. `operations.list` with `query` `{"kind": "simAsset.validate", "resourceType": "simAssetVersion", "resourceId": "smav_...", "sort": "createdAt:desc"}`, then `operations.get` until it settles. Stop and report after 15 minutes without a result.
 3. Run it again with `sim-assets.versions-validate` once the cause of a failed run is fixed (for example a dependency that had no content yet), or when the inventory is missing. It returns an Operation; the previous checks clear until it completes.
 4. A `fail` check cannot be repaired in place: fix the files and upload them as a new version.

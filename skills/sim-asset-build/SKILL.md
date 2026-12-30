@@ -1,7 +1,7 @@
 ---
 name: sim-asset-build
 description: >-
-  Simulation assets for a robot - objects and an assembled OpenUSD or MJCF scene, built by rFabric from a prompt or authored locally by the agent, validated, qualified for evaluation and published. Use when asked to build, generate, author, write or plan a simulation environment, scene, course or objects for a robot, to review or edit a build's plan, to review, reject, rebuild, qualify or publish its outputs, or to continue a build that failed or ran out of budget. Also adds the robot model a build needs. Not for setting up simulation or scenes that already exist as files: `simulation-setup`.
+  Simulation assets for a robot - objects and an assembled OpenUSD or MJCF scene, built by rFabric from a prompt or authored locally by the agent, validated, qualified for evaluation and published. Use when asked to build, generate, write or plan a simulation environment, scene or objects for a robot, to review or edit a build's plan, to reject, rebuild, qualify or publish its outputs, to continue a failed build, or to add, change or update a robot's simulation model. Not for scenes that already exist as files: `simulation-setup`.
 ---
 
 # Sim asset build
@@ -54,7 +54,7 @@ Other operations: `sim-asset-builds.list` lists builds, `sim-asset-builds.update
 | To | Permission | Built-in roles |
 | --- | --- | --- |
 | start, cancel, resume or revise a build, edit and approve its plan, raise its budget; add a robot model | `evaluationDefinition:author` | operator, admin, owner |
-| qualify, reject or publish an output | `simAsset:publish` | operator, admin, owner |
+| qualify, reject or publish an output; copy or update a robot model from the asset catalog (with the permission above) | `simAsset:publish` | operator, admin, owner |
 
   A 403 names the missing one in the API's own words: `definition.author` is `evaluationDefinition:author`, `simAsset.publish` is `simAsset:publish`.
 - **Needs**:
@@ -155,16 +155,19 @@ Approve with `sim-asset-builds.plan-approve` and body `{"planSha256": "<hex>"}`,
 
 Poll `sim-asset-builds.get` until `awaiting_review`; report each step as it finishes. Then call `sim-asset-builds.outputs`. Each output has `itemKey` (`scene` for an assembled scene), `asset`, `version` and `sources`. Every output is a `draft` version.
 
-Validation and previews finish after the build reaches `awaiting_review`: a version with no `fail` check, no previews `error` and `qualification` `null` is still settling unless its latest validation failed. Read that with `operations.list` and `query` `{"kind": "simAsset.validate", "resourceType": "simAssetVersion", "resourceId": "<version-id>", "sort": "createdAt:desc"}`:
+Each version settles after the build reaches `awaiting_review`: its validation records `validationResults` and `qualification`, and when no check is `fail` rFabric then builds its previews. It has settled when a check is `fail`, when `previews.thumbnailUrl` and `previews.displayModelUrl` are both set, or when the previews have an `error`. Until then:
 
-- the newest Operation is `queued` or `running`, or `succeeded` with the previews still rendering: call `sim-asset-builds.outputs` again;
-- it `failed` (its `error` `code`, for example `no_capable_pool` or `asset_validation_incomplete`): stop waiting, and once the cause is fixed rerun validation with `sim-assets.versions-validate`, or rebuild the version (step 5).
+- `validationResults` is null: read its newest validation with `operations.list` and `query` `{"kind": "simAsset.validate", "resourceType": "simAssetVersion", "resourceId": "<version-id>", "sort": "createdAt:desc"}`. `queued` or `running`: call `sim-asset-builds.outputs` again. `failed` (its `error` `code`, for example `no_capable_pool` or `asset_validation_incomplete`): stop waiting, and once the cause is fixed rerun it with `sim-assets.versions-validate`, or rebuild the version (step 5).
+- `validationResults` is there and a preview is missing: the previews are being built; call `sim-asset-builds.outputs` again.
+
+After a previews `error`, `sim-assets.versions-validate` builds the failed preview again; when it fails the same way, rebuild the version (step 5).
 
 Stop and report a version that has not settled after 15 minutes. For each version check, and show the user as one table (output, validation, qualification, licence):
 
 - `validationResults.checks`: no `fail`; read every `warn`.
-- `previews.thumbnailUrl` and `previews.turntableUrl`: download them, look at them, and tell the user where the files are so they can look too.
-- `qualification`: `perception_eval` from validation; `interaction_eval` only after a review.
+- `previews.thumbnailUrl`, a picture: download it and look at it.
+- `previews.displayModelUrl`, the display model: the version as one textured 3D model (binary glTF, `.glb`). The user turns and zooms it in the app: give them `https://app.rfabric.io/open/<asset id>` for each output. The file itself opens only in a viewer that decodes meshopt compression (`EXT_meshopt_compression`).
+- `qualification`: `perception_eval` or `visual_preview` from validation; `interaction_eval` only after a review.
 - `dependencies`: a scene depends on the robot and the item versions of its format.
 - `license` and the step's `sources` for imported items.
 
@@ -222,7 +225,7 @@ Done when: `sim-asset-builds.outputs` shows every accepted version `published`.
 | `budget_exhausted` (409), or status `budget_exhausted` | a budget counter reached its limit | show `usage` against `budget`; on the user's decision raise it with `sim-asset-builds.update` and body `{"budget": {...}}` (every counter, none below usage), then `sim-asset-builds.resume` |
 | `sim_asset_build_not_budget_exhausted` (409) on resume | only a `budget_exhausted` build resumes | read its status; rerun a failed or cancelled build from a step with `sim-asset-builds.revisions` |
 | `sim_asset_build_not_cancellable` (409) | the build is already `completed`, `failed` or `cancelled` | nothing to cancel |
-| `asset_qualification_insufficient` (422) | `details.requiredLevel` `interaction_eval`: dependencies are not qualified; `perception_eval`: the version itself is not at `perception_eval` | qualify `details.assetVersionIds` first; or wait while validation or previews settle (step 4), and rebuild the version from its `buildStepKey` after a `fail` check, `visual_preview` or a previews `error` |
+| `asset_qualification_insufficient` (422) | `details.requiredLevel` `interaction_eval`: dependencies are not qualified; `perception_eval`: the version itself is not at `perception_eval` | qualify `details.assetVersionIds` first; or wait while its validation runs (step 4), and rebuild the version from its `buildStepKey` after a `fail` check or `visual_preview` |
 | `CONFLICT` (409) on reject | the output is no longer a `draft` | a published version is retired by deprecation: `simulation-setup` |
 | `asset_dependency_unpublished` (422) on publish | a dependency is still a `draft`, or was rejected (ids in `details`) | publish the dependencies first; a scene that depends on a rejected item needs a rebuild from its `assemble:<format>` step |
 | `VALIDATION_ERROR` (422) | an argument is malformed | fix the argument named in `details` |
