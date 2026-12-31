@@ -34,7 +34,7 @@ Who publishes a version from a repository or local files:
 
 ### 1. Choose the source
 
-- **Catalog**: `sim-assets.catalog` lists the robots (`query` `search`, `maker`, `robotType`, `format`). An entry has `formats`, and each format its `versions`, newest first; a copy takes the newest. Show the user the matches for their robot: maker, robot type and formats of the entry, and from the newest version its `license`, the repository and commit in its `source`, and its picture, `previews.thumbnailUrl`. The user picks before you copy, because the copy is published at once.
+- **Catalog**: `sim-assets.catalog` lists the robots (`query` `search`, `maker`, `robotType`, `format`). An entry has `formats`, and each format its `versions`, newest first; a copy takes the newest. Show the user the matches for their robot: maker, robot type and formats of the entry, and from the newest version its `license`, the repository and commit in its `source` (null for a model uploaded to the catalog: then show the `sourceUrl` of its `license` and of each of its `references`, when recorded), and its picture, `previews.thumbnailUrl`. The user picks before you copy, because the copy is published at once.
 - **Repository**: the URL has the form `https://github.com/<owner>/<name>[/tree/<revision>/<dir> | /blob/<revision>/<path>]` or `https://huggingface.co/[datasets/|spaces/]<repository id>[...]`. `sim-assets.sources-resolve` with body `workspaceId`, `url` and, for a revision containing `/`, `revision` returns the `commit` and the `files` under the URL's directory; a file with a non-null `format` is a root document. Show the user the root documents found and which one you will import. The repository must be public.
 - **Local files**: a root document, or a `.tar` or `.tar.gz` archive that holds it and every file it references.
 
@@ -89,7 +89,7 @@ A robot's `simAssetId` names the `robot_description` sim asset it is drawn with,
 
 `sim-assets.list` and `sim-assets.get` return `catalogUpdate` on an asset copied from the catalog: the `simAssetVersionId` and `version` of a newer catalog version, or null when there is none. The app shows it as **Update available** on the asset and on the robot. Nothing changes until the user takes it.
 
-1. Find the entry: the one of `sim-assets.catalog` with a version whose `id` is that `simAssetVersionId`. Show the user its picture, licence and commit.
+1. Find the entry: the one of `sim-assets.catalog` with a version whose `id` is that `simAssetVersionId`. Show the user its picture, licence and, when it has a `source`, the commit.
 2. Before the call, tell the user that the catalog version becomes the asset's next version, published at once, and that a robot using the asset is drawn with it from then on. Earlier versions stay, and whatever pins one keeps it. When the asset's newest published version is the user's own (`catalogSimAssetVersionId` null), say that the catalog version takes its place for the robot, and ask whether they want that.
 3. `sim-assets.catalog-import` with the entry's `key` and body `workspaceId` and `simAssetId`, the asset, and nothing else: the asset keeps its format, name and robot.
 
@@ -113,7 +113,7 @@ It is an ordinary version of the copy's asset: `sim-assets.create-versions` for 
 | `sim_asset_version_not_imported` (409) | the version has no `source` | only imported versions can be checked for updates |
 | `permission_denied` (403) naming `simAsset` `publish` on `sim-assets.imports` or a new version | `publishWhenValid` was true and the user may not publish; nothing was created | repeat without it; a member with `simAsset:publish` publishes later |
 | `permission_denied` (403) on `sim-assets.catalog-import` | the user may not publish (a copy is always published), or their access is confined to a fleet and the copy is for no robot of it; nothing was copied | a member with `simAsset:publish` makes the copy; for a fleet, name one of its robots as `robotId` |
-| `CONFLICT` (409) on `sim-assets.catalog-import`, `reason` `sim_asset_catalog_copy_failed` in `details` | a file could not be copied; nothing was left in the workspace | call again; when `copy` in `details` is `source_missing` or `source_mismatch` again, the catalog's own file is damaged: tell your rFabric contact, and take the model from its repository meanwhile |
+| `CONFLICT` (409) on `sim-assets.catalog-import`, `reason` `sim_asset_catalog_copy_failed` in `details` | a file could not be copied; nothing was left in the workspace | call again; when `copy` in `details` is `source_missing` or `source_mismatch` again, the catalog's own file is damaged: tell your rFabric contact, and when the version has a `source`, take the model from that repository meanwhile |
 | `data_storage_unavailable` (409) on `sim-assets.catalog-import` | the workspace keeps its results in its own bucket, and that connection cannot be written now; nothing was copied | `storage-connection` |
 | `definition_repository_managed` (409) | the asset is published from a repository's rfabric.yaml | change the entry there (`ci-integration`) |
 | `VALIDATION_ERROR` (422) at `simAssetId` on `sim-assets.catalog-import` | the asset is no copy of that entry | take the entry that holds the `simAssetVersionId` of its `catalogUpdate` |
