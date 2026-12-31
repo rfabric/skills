@@ -191,7 +191,7 @@ Otherwise:
 
 - **Reject without rebuilding** with `sim-asset-builds.outputs-reject`: `pathParameters` `{"id": "smab_...", "versionId": "smav_..."}` and body `{"notes": "..."}` saying why. The version becomes `deprecated` with the notes; this cannot be undone.
 - **Reject and rebuild** with the same operation and body `{"notes": "...", "rebuild": true}`. It atomically deprecates the output and starts revision N+1 from the step that registered it, using the rejection notes. It needs both permissions; do not follow it with a separate `sim-asset-builds.revisions` call.
-- **Start a revision without rejecting an output** with `sim-asset-builds.revisions` and body `{"fromStepKey": "...", "notes": "..."}`: `fromStepKey` is the step to rerun (the version's `buildStepKey`: `object:<key>`, `import:<key>` or `assemble:<format>`, or `plan` to plan again). That step and every dependent step rerun as a new revision; every other step is reused. Then go back to step 2 (from `plan`) or 4.
+- **Start a revision without rejecting an output** with `sim-asset-builds.revisions` and body `{"fromStepKey": "...", "notes": "..."}`: `fromStepKey` is the step to rerun (the version's `buildStepKey`: `object:<key>`, `import:<key>` or `assemble:<format>`, or `plan` to plan again). That step and every dependent step rerun as a new revision; every other step is reused, unless an output of it was rejected or deleted with its sim asset: then it reruns too. Then go back to step 2 (from `plan`) or 4.
 
 A rebuild uses budget: say so before the call. Only a `draft` output can be rejected.
 

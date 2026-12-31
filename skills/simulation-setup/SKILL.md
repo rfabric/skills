@@ -1,7 +1,7 @@
 ---
 name: simulation-setup
 description: >-
-  A simulation a workspace can run - a published adapter profile on a platform simulation image or on your own simulation image, plus the published sim assets its scenarios load, optionally as a sim asset pack. Use when asked to set up simulation (MuJoCo, Gazebo, Isaac Sim), clone, publish or retire an adapter profile, build a simulation image or a simulation program, register scenes, objects or a pack, or validate, trace or deprecate a sim asset version. Not for building scenes or robot models - `sim-asset-build`; not for compute pools - `compute-setup`.
+  A simulation a workspace can run - a published adapter profile on a platform simulation image or on your own simulation image, plus the published sim assets its scenarios load, optionally as a sim asset pack. Use when asked to set up simulation (MuJoCo, Gazebo, Isaac Sim), clone, publish or retire an adapter profile, build a simulation image or a simulation program, register scenes, objects or a pack, or validate, trace or deprecate a sim asset version, or delete a sim asset. Not for building scenes or robot models - `sim-asset-build`; not for compute pools - `compute-setup`.
 ---
 
 # Set up simulation
@@ -40,6 +40,7 @@ With a platform profile used as it is, steps 2 to 4 do not apply.
 | Publish or deprecate a profile | `evaluationDefinition:publish` | admin, owner |
 | Publish a sim asset version or a pack version | `simAsset:publish` | operator, admin, owner |
 | Deprecate a sim asset version | `simAsset:deprecate` | operator, admin, owner |
+| Delete a sim asset | `simAsset:delete` | operator, admin, owner |
 | Read pools and handler images | `compute:read` | member and above |
 
   An operator can prepare a profile draft; an admin or owner publishes it. Say so in the plan when the user is an operator. A 403 names the missing permission in the API's own words, for example `definition.author` for `evaluationDefinition:author` and `simAsset.publish` for `simAsset:publish`.
@@ -137,7 +138,7 @@ Done when: `sim-adapter-profiles.get` shows the draft with the intended `spec`.
 
 Before the call, tell the user: publishing freezes this version. It cannot be edited or unpublished afterwards; a change is a new version with a new id.
 
-`sim-adapter-profiles.publish` with the draft's `id`. It checks the `spec` again, then sets `status` `published` and returns the profile with its `digest` (the digest of `spec`).
+`sim-adapter-profiles.publish` with the draft's `id`. It checks the `spec` again (each `inputs[].simAssetVersionId` must be a published sim asset version of the workspace, else `VALIDATION_ERROR`, 422), then sets `status` `published` and returns the profile with its `digest` (the digest of `spec`).
 
 - **Change a published profile**: `sim-adapter-profiles.create-versions` makes a draft copy with the next `version` and a new `id`; edit and publish it. Scenarios keep pinning the old id until a new scenario version pins the new one (`simulation-suite`). `sim-adapter-profiles.list-versions` shows the history, oldest first.
 - **Retire a version**: `sim-adapter-profiles.deprecate`. Before the call, tell the user it affects running work: no new scenario can pin the version, and every suite launch whose scenario pins it is refused with `adapter_profile_not_published`. There is no way back to `published`. Find the scenarios first with `evaluation-scenarios.list` and `query` `{"adapterProfileId": "sapf_..."}`.
@@ -206,9 +207,19 @@ Report the profile id and version, each sim asset version id with its qualificat
 
 ## Retire a sim asset version
 
-1. `sim-assets.versions-usage` with the version id: `jobs`, `runs` and `trainingRuns` that pinned it, and `dependents`, the versions whose content references it. Show the user the counts and the dependents.
+1. `sim-assets.versions-usage` with the version id lists the ids of what uses it: `scenarios`, `adapterProfiles`, `launchTemplates`, `packVersions` and `builds` that name it, `jobs`, `runs`, `trainingRuns` and `generationJobs` that pinned it, `robots` whose simulation model is its asset, and `dependents`, the versions whose content references it. Show the user the counts and the dependents.
 2. Before the call, tell the user: deprecation cannot be undone (a deprecated version cannot be published again). It stops new use only: no scenario being published, pack version or training launch can pin it. Published scenarios that already pin it keep running it, and past results keep their record.
 3. `sim-assets.versions-deprecate`. Only a `published` version can be deprecated.
+
+## Delete a sim asset
+
+For a test upload or a mistake: the asset goes with every version, whatever its status, and their files. An asset anything uses stays; retire its versions instead.
+
+1. `sim-assets.list-versions`, then `sim-assets.versions-usage` of each version. A `dependents` entry that is another version of the same asset does not count. When anything else is listed, show the user what uses the asset: evaluation jobs, training runs, generation jobs and asset builds stay as records, so an asset one of them used cannot be deleted.
+2. Before the call, name the asset and its number of versions, tell the user that deletion cannot be undone, and wait for their yes.
+3. `sim-assets.delete` with the asset id (`sma_...`).
+
+Done when: `sim-assets.get` answers 404.
 
 ## Problems
 
@@ -229,6 +240,8 @@ Report the profile id and version, each sim asset version id with its qualificat
 | `asset_validation_failed` (422) on publish | a `fail` check; `details` lists the checks | fix the content, upload a new version |
 | `asset_dependency_unpublished` (422) on publish | a dependency is `draft` or `deprecated` | publish the versions in `details` first |
 | `sim_asset_version_not_validatable` (409) | the version has no stored content | finish its upload |
+| `sim_asset_in_use` (409) on delete | something uses a version; the message names it, `details` lists the ids | remove those uses first (another simulation model for a robot, a scenario draft deleted), or deprecate the version instead |
+| `CONFLICT` (409) on delete | an operation, a conversion or an unfinished build still works with a version, or the asset is the asset catalog's | wait for it to end, or cancel the build (`sim-asset-build`); a catalog asset is rFabric's |
 | `definition_repository_managed` (409) | the asset or profile is published from a repository's rfabric.yaml | change the entry there (`ci-integration`) |
 | 422 on a pack version | a member does not exist, is in another workspace or is not `published` | publish the member, or remove it |
 | 409 on pack publish | the pack version is already published | create the next version |
@@ -259,5 +272,5 @@ Report the profile id and version, each sim asset version id with its qualificat
 | A simulation entry in a new repository | `rfabric init --starter simulation --adapter <gazebo\|mujoco\|isaac-sim>` |
 | Create an asset and a version | `rfabric sim-asset create --field kind=scene --field name=<name> --field slug=<slug>`, then `rfabric sim-asset create-version <asset-id> --format <format> [--root-path <path>] [--dependency <version-id>]... [--parameters @<file>] [--embodiment <file>]`. Supply the JSON or YAML embodiment when the version defines the robot's interface (step 5) |
 | Upload, validate, publish | `rfabric sim-asset upload <version-id> <file>`, `rfabric sim-asset validate <version-id> --wait`, `rfabric sim-asset publish <version-id>` |
-| Versions, usage, deprecate | `rfabric sim-asset versions <asset-id>`, `rfabric sim-asset usage <version-id>`, `rfabric sim-asset deprecate <version-id>` |
+| Versions, usage, deprecate, delete | `rfabric sim-asset versions <asset-id>`, `rfabric sim-asset usage <version-id>`, `rfabric sim-asset deprecate <version-id>`, `rfabric sim-asset delete <asset-id> --confirm` |
 | Pack | `rfabric sim-asset-pack create --data @pack.json`, `rfabric api post /api/sim-asset-packs/<pack-id>/versions --data @members.json`, `rfabric sim-asset-pack publish <pack-version-id>` |
