@@ -8,7 +8,7 @@ description: >-
 
 The user ends up with a robot driven by a model that runs on rFabric compute, with someone able to take over at any moment, and a session record of who drove each arm and how well.
 
-- **InteractiveMediaSession** (`ims_...`): the robot's room: its cameras and state, the control roster, the recording. One `starting` or `live` session per robot; interventions, inference sources and conversations share it.
+- **InteractiveMediaSession** (`ims_...`): the robot's room: its cameras and state, the control roster, its videos. One `starting` or `live` session per robot; interventions, inference sources and conversations share it.
 - **Participant** (`imsp_...`): a member of the session, by `kind`: the robot, an operator (a person in an intervention), an inference source, and for a conversation (`robot-conversation`) its voice participant and its listeners. Only operators and inference sources are control sources; the voice participant never moves the robot, and control sources never hear the conversation.
 - **Inference source**: an Artifact's (`art_...`) `inference_server` image, run on a compute pool as a room participant that commands some action groups of the robot.
 - **Embodiment**: on the Robot (`rbt_...`), what it offers a model: control rate, state components, action groups (one per arm), cameras. Each session freezes a copy.
@@ -29,12 +29,12 @@ Apply `rfabric-basics` throughout: it defines what to tell the user at each mome
 | 6 | Wait for live and ready | agent | `interactive-media-sessions.get` | the robot joins (up to 5 minutes), each source warms up |
 | 7 | Watch | agent; the user in the rFabric app | `interactive-media-sessions.get` | the user's run |
 | 8 | Change the sources | agent | `interactive-media-sessions.create-participants`, `interactive-media-sessions.update-participants`, `interactive-media-sessions.delete-participants` | the new source is `ready` |
-| 9 | Take over and release | a person, operator console | `intervention-session` | the person's work |
-| 10 | End and review | agent | `interactive-media-sessions.end`, `interactive-media-sessions.recording-url` | none |
+| 9 | Take over and release | a person, Live control in the rFabric app | `intervention-session` | the person's work |
+| 10 | End and review | agent | `interactive-media-sessions.end`, `interactive-media-sessions.get` | none |
 
 ## Before you start
 
-- **Permissions** (as a refusal names them): `interactiveMediaSession:start` and `robot:intervene` to start and end a session; `interactiveMediaSession:manageSources` (with `robot:intervene` to add) for sources; `interactiveMediaSession:view` to read. `owner`, `admin` and `operator` carry all of them; `member` and `reviewer` only read.
+- **Permissions** (as a refusal names them): `interactiveMediaSession:manageSources` with `robot:intervene` to start a session with sources and to add one, `interactiveMediaSession:manageSources` alone to change or remove one; `interactiveMediaSession:end` with `robot:intervene` to end the session; `interactiveMediaSession:record` for its videos; `interactiveMediaSession:view` to read it, and to open one without sources, to watch. `owner`, `admin` and `operator` carry all of them; `member` and `trainer` only `interactiveMediaSession:view`.
 - **Needs**: the Robot enrolled, online and not in maintenance mode (`robot-enrollment`, `robot-maintenance`), running the `rfabricd` build with live video and a follower (step 2); a `ready` Artifact whose `inference_server` layer names an image repository (`artifact-build`). The image is the policy image a simulation suite runs as its candidate: built `FROM` the platform policy image, `rfabric-policy serve` around the user's `Policy` (`rfabric-basics`, Images the user builds); the same image serves the robot. The source's pool pulls it by the rule of simulation and training images (`compute-setup`, Container registry access): in Amazon ECR or Google Artifact Registry through a connected container registry, checked before every run; on any other registry host it must be publicly readable.
 - **Ask the user**:
 
@@ -66,7 +66,9 @@ How sources share the robot:
 | Two sources on one group, `selection` rule `freshest` | lower and steadier delay | the source with the newer observation drives; a switch needs `switchMarginTicks` (default 2) ticks of advantage |
 | A source with `standby` true | compare a model without letting it drive | admitted and measured, never selected |
 
-An evaluation's source (`evaluation-job`) joins `standby` and stays `standby` for the whole run: the robot drives it only inside its timed rollout, and the source leaves when the run ends. Do not change its `standby` yourself.
+An evaluation's source (`evaluation-job`) joins `standby` and stays `standby` for the whole run: the robot drives it only inside its timed rollout, and the source leaves when the run ends.
+
+Read the session participant's `evaluationRun` to identify an evaluation source. It is null if the participant serves no run. Session viewers can see `id`, `status`, `dispatchedAt`, `abortRequestedAt` and `missingCameras` without seeing results or subject. The run controls that source. Changing `standby` returns 409 `interactive_media_participant_evaluation_run` with `details.evaluationRunId`. To stop it, explain the effect and use `evaluation-runs.abort` with `evaluationRun.id`. Within scope, `evaluationJob:cancel` alone suffices even for restricted results. The answer omits information hidden by restricted or blind protocols.
 
 ## Steps
 
@@ -144,9 +146,10 @@ Say first: once a source is ready the robot moves under the model, with no perso
 }
 ```
 
-- Optional: `selection` per group (`{"arm": {"rule": "freshest", "switchMarginTicks": 2}}`), `recordingPolicy` (`full` default, `partial`, `none`: nothing is recorded, and the session cannot run a `real_robot` evaluation run; otherwise recording starts once the session is `live` with a control source, a model or an operator), `maxObservationAgeTicks` (default `chunkSize`: older observations are not offered), `maxCameraSkewTicks` (default 2).
+- Optional: `selection` per group (`{"arm": {"rule": "freshest", "switchMarginTicks": 2}}`), `recordingPolicy` (`full`: one video of the session starts by itself, which needs `interactiveMediaSession:record`; `none`: only when somebody starts one; left out, the robot's setting decides (`intervention-session`, Record every session by itself)), `maxObservationAgeTicks` (default `chunkSize`: older observations are not offered), `maxCameraSkewTicks` (default 2).
 - A source: `priority` 0 to 999 (operators are 1000), `standby`, `sourceSettings` `refillS` (seconds of queued actions below which the model is asked again; null: back to back).
 - It returns the session `starting`, with `embodimentFingerprint` (compare with the table in step 3) and each source's `embodimentDifferences` (`path`, the model's value, the robot's): tell the user the differences that remain.
+- In the app: Live control on the robot's page, "Run", choose the artifact, action groups and compute, "Run model".
 
 ### 6. Wait for live and ready
 
@@ -168,29 +171,31 @@ Poll `interactive-media-sessions.get` every 5 seconds and report changes:
 - `transportStats.sources[]` per source: `selectedTicks` and `switches` (who drove), `delayTicksP95` (ticks between observation and arrival), `inferenceMsP95`, `transportDelayMsP95`, `limited` (commands cut to `maxRate`), `starvationTicks`, `stops`, `dropped` with `droppedReasons`.
 - `degradedReasons`: `relayed_path` (the robot's connection is relayed, slower) or `camera_reduced` (the robot sends smaller or slower video).
 
-The live view: `https://app.rfabric.io/<org-slug>/<workspace-slug>/robots/<robotId>/sessions/<interactiveMediaSessionId>` (slugs from `organizations.get` and `workspaces.list`). Its page "Control sources" shows the source driving each action group.
+The live view: `https://app.rfabric.io/open/<robotId>`, "Live control". Its bottom bar names the non-evaluation model and its state: "Pause" puts it on standby, "Resume" switches it on again, and "Stop" (Esc) pauses non-evaluation models.
+
+Live control labels the source "Evaluation" and names a missing camera as "Waiting for camera <name>". With `evaluationJob:cancel`, "Stop" or Esc aborts the run. "Release stop" does not resume it. Each job that can use the robot waits (`run_aborted`) until a person chooses "Continue" on that evaluation (`evaluation-job`, Problems).
 
 ### 8. Change the sources
 
 Each change sends the robot the new roster at once. The robot checks a roster with a model as at start: a refusal fails the live session.
 
-- Add: `interactive-media-sessions.create-participants` with the body of one source (step 5). Say first that it may drive once `ready`.
-- Re-rank or bench: `interactive-media-sessions.update-participants` with `priority` and/or `standby`. Say which source drives each group afterwards. A source put on standby because control left an operator (step 9) drives again only after `standby` false.
-- Remove: `interactive-media-sessions.delete-participants`. Its machine stops. Say first which source takes its groups, or that they hold, then stop. The session stays open until step 10.
+- Add: `interactive-media-sessions.create-participants` with the body of one source (step 5). Say first that it may drive once `ready`. While an operator has control, the source joins with `standby: true` regardless of the request. Read the returned participant. Releasing control does not resume it.
+- Re-rank or bench a non-evaluation source: `interactive-media-sessions.update-participants` with `priority` and/or `standby`. Say which source drives each group afterwards. A source put on standby because a person took control (step 9) drives again only after `standby` false.
+- Remove: `interactive-media-sessions.delete-participants`. Its machine stops. Say first which source takes its groups, or that they hold, then stop. The session ends with its last source when nobody else is in it and no video runs that a person started.
 
 ### 9. Take over and release
 
-A person takes control through an intervention on this robot (`intervention-session`): claiming and starting it puts them in this session as an operator. In the operator console their first command to an arm takes that arm from the model; the other arms stay with the model. "Take over" and "Release" under "Action groups" in the console act per action group.
+A person takes control through an intervention on this robot (`intervention-session`): starting it puts them in this session as an operator and every source on standby. The model stops driving at once, and an arm holds until the operator moves it. Only an evaluation run in its rollout goes on, until the operator's first command to an arm takes that arm.
 
-- The operator releases an action group in the console and stays in control: that arm goes back to the model, which resumes at `maxRate` from where the arm is.
-- Control leaves the operator (they end the intervention, control passes to another operator, or an admin releases them): every source goes to standby, so no model moves the robot until somebody switches one on (step 8). A running evaluation run ends and waits for review, and its job starts no further run until somebody continues it (`evaluation-job`, Problems).
+- To share the robot, switch a source on while the operator is in control (step 8, with its warning): it drives the arms the operator has not commanded, and their first command to an arm takes that arm. "Controls" in Live control then lists "Action groups", with "Take over" and "Release" for each; a released arm goes back to the model, which resumes at `maxRate` from where the arm is.
+- Control leaves the operator (they end the intervention, control passes to another operator, or an admin releases them): every source is on standby, so no model moves the robot until somebody switches one on (step 8). A running evaluation run ends and waits for review, and its job starts no further run until somebody continues it (`evaluation-job`, Problems).
 
 ### 10. End and review
 
-Say first: the model stops driving now and the arms hold their present position. Then `interactive-media-sessions.end` with `{}`: the session is `completed`, every source's machine stops, interventions in it end, and the robot leaves the room. With an operator in it, evaluations on the robot start no further run until somebody continues them (`evaluation-job`, Problems). Ending an ended session changes nothing.
+Say first: the model stops driving now and the arms hold their present position. Then `interactive-media-sessions.end` with `{}`: the session is `completed`, every source's machine stops, interventions in it end, a running video is finished and kept, and the robot leaves the room. With an operator in it, evaluations on the robot start no further run until somebody continues them (`evaluation-job`, Problems). Ending an ended session changes nothing.
 
 - `transportStats` and `participants` keep the session's totals: report per source `selectedTicks`, `switches`, `limited`, `stops`.
-- Recording: `recordingStatus` (`recorded`, `partial`, or `unrecorded`: `recordingFailureReason` says why the recording failed to start, null when the session never recorded); `interactive-media-sessions.recording-url` returns a download link valid 15 minutes, 404 when the session recorded nothing (`recordingPolicy` `none`, or it never had a control source). A recording holds the cameras, never a conversation's audio.
+- `videos` lists the session's videos; empty: none was made. Starting, stopping and downloading one: (`intervention-session`, Start and stop a video).
 
 ## Problems
 
@@ -224,7 +229,7 @@ Say first: the model stops driving now and the arms hold their present position.
 
 - [ ] `interactive-media-sessions.get` shows the session `completed` (or `live` with every source `ready` when the user keeps it running), and no other open session of the robot (`interactive-media-sessions.list`).
 - [ ] The user knows per source how long it drove, its delay and its limited and stop counts.
-- [ ] You reported the session id, its `recordingStatus`, and anything the robot refused.
+- [ ] You reported the session id, its videos, and anything the robot refused.
 
 ## Next
 
@@ -241,4 +246,4 @@ Say first: the model stops driving now and the arms hold their present position.
 | Start | `rfabric interactive-media-session start --robot <robot-id> --source <artifact-id>,groups=<a\|b>,pool=inference-cpu[,priority=N][,standby=true][,refill-s=S] [--selection <group>=freshest:2] [--recording-policy full]` |
 | Read | `rfabric interactive-media-session ls -f robotId=<robot-id>`, `rfabric interactive-media-session get <ims-id>` |
 | Sources | `rfabric interactive-media-session source add <ims-id> --artifact <artifact-id> --groups <a,b> --pool inference-cpu`, `source update <ims-id> <imsp-id> --priority N --standby=false`, `source remove <ims-id> <imsp-id>` |
-| End, recording | `rfabric interactive-media-session end <ims-id>`, `rfabric interactive-media-session recording-url <ims-id> --output value --query url` |
+| End, videos | `rfabric interactive-media-session end <ims-id>`, `rfabric interactive-media-session video ls <ims-id>`, `rfabric interactive-media-session video download <ims-id> <video-id>` |

@@ -72,7 +72,7 @@ Say this to the user before the first conversation:
 
 - **Kept**: the conversation (who started it and how, the persona exactly as it was used, with its instructions filled in for the robot, status and why it ended, the models' usage), the listeners with their join and leave times, and the turns as text. Turns are deleted the persona's `transcriptDays` (under `retention`, 1 to 3650, default 30) after the conversation ended; the conversation itself stays.
 - **Never kept**: conversation audio. Neither the microphone nor the robot's speech is stored anywhere; the turns are the record.
-- **The session recording**: a robot's session starts recording only once it has a control source (an operator or a model) and its `recordingPolicy` is not `none`; then it records to the session's end. A conversation alone is never recorded: a session that never recorded ends with `recordingStatus` `unrecorded`. When an operator joins during a conversation, the recording holds the cameras, never the conversation's audio, and the operator does not hear it.
+- **Cameras**: a conversation that opens the robot's session is private: nobody can watch the robot's cameras or make a video until an operator or a model joins. In a session that was open before, the cameras can be watched and recorded during the conversation. A video (`intervention-session`, Start and stop a video) holds the cameras, never the conversation's audio, and an operator does not hear it.
 - **Earshot**: nobody near the robot is identified. Anyone who can speak to the robot can use what the persona can do.
 - **Cost**: each conversation is metered when it ends: its minutes from `live` to the end, and the models' tokens, speech-to-text seconds and text-to-speech characters (`usage`).
 

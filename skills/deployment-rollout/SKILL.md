@@ -6,7 +6,7 @@ description: >-
 
 # Deployment rollout
 
-The user ends up with a **Deployment** (`dpl_...`) in status `active`: one `ready` Artifact (`art_...`, the packaged model) delivered to a fleet, a site, one robot or a set of robots. Each robot has a **DeploymentTarget** (`dpt_...`) that reports its own delivery. With `inferencePlacement` `robot` (the default), robots run `rfabricd`, which downloads the Artifact, verifies its SHA-256, switches to it atomically and keeps the previous version for rollback. With `remote`, nothing is installed: the Artifact's `inference_server` image runs on rFabric compute as an inference source in each robot's session (InteractiveMediaSession, `ims_...`, as in `remote-inference`) and drives every action group of the robot. An **Environment** (`env_...`) is an ordered tier of the organization (for example staging before production) that a fleet belongs to.
+The user ends up with a **Deployment** (`dpl_...`) in status `active`: one `ready` Artifact (`art_...`, the packaged model) delivered to a fleet, a site, one robot or a set of robots. Each robot has a **DeploymentTarget** (`dpt_...`) that reports its own delivery. With `inferencePlacement` `robot` (the default), robots run `rfabricd`, which downloads the Artifact, verifies its SHA-256, switches to it atomically and keeps the previous version for rollback. With `remote`, nothing is installed: the Artifact's `inference_server` image runs on rFabric compute as an inference source in each robot's session (InteractiveMediaSession, `ims_...`, as in `remote-inference`) with every action group assigned to it. An **Environment** (`env_...`) is an ordered tier of the organization (for example staging before production) that a fleet belongs to.
 
 Deployment statuses: `pending` -> `approved` -> `rolling_out` -> `active`; ends otherwise in `failed`, `cancelled`, or `rolling_back` -> `rolled_back`.
 
@@ -55,7 +55,7 @@ Where the model runs:
 | Option | Choose when | Consequence |
 | --- | --- | --- |
 | `inferencePlacement` `robot` (default) | the robot can run the model itself | robots download and switch; a rollback restores the previous version on the robot |
-| `inferencePlacement` `remote`, `inferencePool` `inference-cpu` (default) or `inference-gpu` | the model needs more than the robot has, or the user tries a model without installing it | each robot is driven from one compute machine per robot for as long as the target runs; a robot's previous remote deployment on the same session is superseded; a rollback or cancel stops the model and restarts nothing |
+| `inferencePlacement` `remote`, `inferencePool` `inference-cpu` (default) or `inference-gpu` | the model needs more than the robot has, or the user tries a model without installing it | one compute machine serves each robot for as long as the target runs; a robot's previous remote deployment on the same session is superseded; a rollback or cancel stops the model and restarts nothing |
 
 How many robots change at once:
 
@@ -161,7 +161,7 @@ A passing `deployment_acceptance` evaluation of the Artifact or its Model also a
 
 **Changes robots**
 
-- **Which**: the robots of stage 0 (`stages[0].robots` of the dry run; with `immediate`, every robot). Each downloads the Artifact, verifies it and switches to it. An offline robot switches when it reconnects. With `remote` placement each robot's session gets the Artifact as its inference source, and the robot moves under the model once the source is ready: someone at each robot should have the emergency stop.
+- **Which**: the robots of stage 0 (`stages[0].robots` of the dry run; with `immediate`, every robot). Each downloads the Artifact, verifies it and switches to it. An offline robot switches when it reconnects. With `remote` placement each robot's session gets the Artifact as its inference source, and the model can move the robot once the source is ready and not on standby: someone at each robot should have the emergency stop.
 - **By itself afterwards**: a budget breach acts without a person (`budgetBreachAction`). Say which it will be.
 - **Undo**: "Roll back", for every robot or for one: back to `previousArtifact`. With none, the undo is a new Deployment of the earlier Artifact. With `remote` placement a rollback or cancel stops the model on those robots and does not start the previous one.
 
@@ -184,7 +184,7 @@ A passing `deployment_acceptance` evaluation of the Artifact or its Model also a
 | `expired` | the deployment was cancelled before the robot applied the Artifact: it keeps what it ran |
 | `waiting_for_window`, `deferred`, `attention_needed` | reported by the robot; show the status with the target's `meta` (a deferral lists its unmet conditions) |
 
-A `remote` target reads differently: `applying` means its inference source was added to the robot's session (`interactiveMediaSessionId`, readable with `interactive-media-sessions.get`); `active` means the session is live and the source `ready`. `failed` carries `meta.lastError`: a robot refusal (`remote-inference`, Problems), `inference_source_left` (the source stopped while the session stayed open), `interactive_media_session_ended` (the session ended before the target was active), `roster_update_failed` (a roster change did not reach the robot, so its session was ended: check the robot, then retry the target), `interactive_media_roster_exhausted` (the robot's open session has given out every roster index: end it, then retry the target) or `interactive_media_session_start_failed`. A target whose robot a later remote deployment took over keeps its status and gets `meta.supersededByDeploymentId`.
+A `remote` target reads differently: `applying` means its inference source was added to the robot's session (`interactiveMediaSessionId`, readable with `interactive-media-sessions.get`); `active` means the session is live and the source `ready`, not that it drives. A source added while a person has control joins with `standby: true`. Releasing control does not resume it. After release, only at the user's request, warn that the robot may move and set `standby` to `false` on that source with `interactive-media-sessions.update-participants` (`remote-inference`, step 8). `failed` carries `meta.lastError`: a robot refusal (`remote-inference`, Problems), `inference_source_left` (the source stopped while the session stayed open), `interactive_media_session_ended` (the session ended before the target was active), `roster_update_failed` (a roster change did not reach the robot, so its session was ended: check the robot, then retry the target), `interactive_media_roster_exhausted` (the robot's open session has given out every roster index: end it, then retry the target) or `interactive_media_session_start_failed`. A target whose robot a later remote deployment took over keeps its status and gets `meta.supersededByDeploymentId`.
 
 Report per stage, by robot name: `active`, failed, offline. Stop following after 15 minutes without a change and say how to resume: offline robots can take days.
 

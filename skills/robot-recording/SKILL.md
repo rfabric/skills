@@ -149,6 +149,8 @@ Say before the call: the robot starts the recorder now, so a person should be at
 
 `recording-sessions.create` with `robotId`, `parameters` (one string per placeholder, for example `{"episodes": "50", "task": "Hand the cube from left to right"}`) and optionally `timeoutSeconds`. The session snapshots the profile: later profile edits do not change it. A robot runs one session at a time.
 
+In the app: Live control on the robot's page, the arrow beside "Record", "Dataset", then "Record"; the parameters are under the "..." menu, "Dataset settings". The recording goes on when the live session ends. "Video" there makes a video of the cameras, not a Dataset (`intervention-session`, Start and stop a video).
+
 ### 6. Watch, then stop or abort
 
 Poll `recording-sessions.get` every 10 seconds. Report status changes, with `progress.elapsedSeconds` and `progress.bytesWritten` while recording.
