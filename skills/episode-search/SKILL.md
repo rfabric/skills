@@ -128,7 +128,7 @@ Tell the user that this ranking is approximate and covers only enriched episodes
 | one stream in detail | `sensor-streams.get` | `modality`, `channels`, `motionStats`, `status`, `filesize`, `error` |
 | what enrichment wrote | `enrichment.coverage` with `episodeId`, then `enrichment.descriptions`, `enrichment.tags`, `enrichment.findings` | see `enrichment` |
 | its 3D view | `episodes.spatial-model`, `episodes.point-clouds` | the simulation model, the joint mapping, point-cloud frames |
-| which player layout opens | `player-layouts.resolve` with `workspaceId`, `datasetId` | the dataset's default PlayerLayout (`pll_...`), else the robot model's, else null |
+| which player layout opens | `player-layouts.resolve` with `workspaceId`, `datasetId` and the `robotModel` of its robot | the dataset's default PlayerLayout (`pll_...`), else the default of that robot model, else null. With `robotId` in place of `datasetId`: the layout Live control of that robot opens |
 
 - **Watching** is the user's: give `https://app.rfabric.io/open/<episodeId>` and the times worth seeing. You read data; you do not see video.
 - **Redaction**: `blocked` true in `exposure` means a required redaction has not run and the media is withheld. With `enrichment:rawAccess` the same read returns the raw media and is recorded in the audit log: say that before you call `episodes.playback-resources` for such a user.
