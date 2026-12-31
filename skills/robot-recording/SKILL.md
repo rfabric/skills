@@ -10,6 +10,7 @@ The user ends up with recordings made on a robot that arrive in the workspace as
 
 - **Recording profile**: the Robot's saved recording command, its environment, data root, format and timeouts. In the app: Data on Robot > Recording setup.
 - **Upload rule**: one setting that says how `rfabricd` uploads recordings (auto-upload, skip patterns, windows); "Upload rules" in Data on Robot. The robot's own value applies, then its fleet's, the workspace's, the organization's, the default.
+- **Follower**: the program on the robot that holds the arms and follows Live control; the app calls it "Arm driver". `rfabric-follower` also records: `rfabric-record`, as the command of the recording profile, asks it for one episode while a person or a model drives.
 - **RecordingSession** (`rec_...`): one run of the recording profile on the robot, started from rFabric.
 - **UploadGroup** (`ugrp_...`): all files of one recording, uploaded as a unit into the workspace's data storage. A complete group starts a **DatasetImport** (`dsi_...`), which moves its files into the **Dataset** (`ds_...`) it creates. Uploaded files that nothing imports, converts or uses are deleted 7 days after their upload group ends; the recording stays on the robot until `deleteVerifiedAfterDays` (step 4) removes it.
 - **CollectionCampaign** (`ccmp_...`): an episode target over a time window, counted as episodes arrive.
@@ -53,6 +54,13 @@ Who starts the recorder:
 | --- | --- | --- |
 | Recording session from rFabric (recommended) | recordings should be started, tracked and stopped without a shell on the robot | needs a recording profile; the session links to its Dataset |
 | Local recording | the operator already runs the recorder at the bench | rFabric sees nothing until the upload; see Record locally |
+
+Which recorder the profile runs (`recordsDuringLiveSession`):
+
+| Option | Choose when | Consequence |
+| --- | --- | --- |
+| `rfabric-record`, `true` | the robot's arms run `rfabric-follower` (`intervention-session`, step 2), and demonstrations are driven in Live control or by a model | records while the live session runs, whoever drives; each recording is a Dataset with one episode |
+| The user's own recorder, such as `lerobot-record`, `false` | leader arms at the bench drive the robot directly | it opens the arms and cameras itself: it cannot start during a live session or while the follower runs |
 
 Auto-upload (default off):
 
@@ -100,14 +108,15 @@ Done when: `robots.presence` is `online` again, and `watchedRoots` of `robots-se
 
 ### 3. Save the recording profile
 
-`robots.list-recording-profile` reads it (`data` null: none yet). `robots.replace-recording-profile` saves the whole profile:
+`robots.list-recording-profile` reads it (`data` null: none yet). `robots.replace-recording-profile` saves the whole profile. With the follower as the recorder:
 
 ```json
 {
-  "commandTemplate": ["/usr/local/bin/record-episodes", "--episodes", "{episodes}", "--task", "{task}", "--output", "/var/lib/rfabric/data/{date}_{time}_{recordingSessionId}"],
+  "commandTemplate": ["/opt/rfabric/arms/.venv/bin/rfabric-record", "--root=/var/lib/rfabric/data/{date}_{time}_{recordingSessionId}", "--repo_id=local/live", "--single_task={task}"],
   "env": { "HOME": "/var/lib/rfabric" },
   "dataRoot": "/var/lib/rfabric/data",
   "datasetFormat": "lerobot_v3",
+  "recordsDuringLiveSession": true,
   "defaultTimeoutSeconds": 3600,
   "finalizationWindowSeconds": 120
 }
@@ -119,10 +128,11 @@ Done when: `robots.presence` is `online` again, and `watchedRoots` of `robots-se
 | `{name}` placeholders | each becomes a required parameter of every session. `{recordingSessionId}`, `{date}` (YYMMDD) and `{time}` (HHMMSS) are filled in on the robot: put them in the output path so every recording gets its own folder |
 | `env` | the recorder's complete environment; nothing is inherited. Names are upper case. Everyone who can read the Robot can read it: no secrets |
 | `dataRoot` | must equal a watched folder, with the same `datasetFormat` |
+| `recordsDuringLiveSession` | required, no default. `true`: the command has the running follower record (`rfabric-record`), or opens neither the arms nor the cameras. `false`: it opens them itself, such as `lerobot-record`. In the app: "Records during a live session" |
 | `defaultTimeoutSeconds` | 30 to 86400. When it passes, the recorder is asked to finish as if stopped |
 | `finalizationWindowSeconds` | 5 to 3600. How long the recorder gets to write its files after a stop before it is killed |
 
-Build the template from the user's command: keep what is fixed, turn what changes per recording into placeholders, and show the result before saving. The example program name is a stand-in for the user's recorder. A LeRobot recorder needs `--dataset.push_to_hub=false`, so the local folder is the source.
+For the user's own recorder, build the template from their command: keep what is fixed, turn what changes per recording into placeholders, set `recordsDuringLiveSession` to `false` when it opens the arms or the cameras, and show the result before saving. `lerobot-record` needs `--dataset.push_to_hub=false`, so the local folder is the source.
 
 Done when: the save returns the profile. A robot that has not reported its watched folders yet accepts any `dataRoot`, so rely on step 1, not on the save, to know the folder is watched.
 
@@ -147,9 +157,11 @@ Done when: `robots-settings.list-effective` shows the rule with `sourceScopeType
 
 Say before the call: the robot starts the recorder now, so a person should be at the robot, ready to operate it.
 
-`recording-sessions.create` with `robotId`, `parameters` (one string per placeholder, for example `{"episodes": "50", "task": "Hand the cube from left to right"}`) and optionally `timeoutSeconds`. The session snapshots the profile: later profile edits do not change it. A robot runs one session at a time.
+With `recordsDuringLiveSession` false, check first that the robot has no live session (`interactive-media-sessions.list` with `robotId`: none `starting` or `live`), and ask the person at the robot to stop its follower if it runs one: `sudo systemctl stop rfabric-arms`, and `sudo systemctl start rfabric-arms` after the recording.
 
-In the app: Live control on the robot's page, the arrow beside "Record", "Dataset", then "Record"; the parameters are under the "..." menu, "Dataset settings". The recording goes on when the live session ends. "Video" there makes a video of the cameras, not a Dataset (`intervention-session`, Start and stop a video).
+`recording-sessions.create` with `robotId`, `parameters` (one string per placeholder, for example `{"task": "Hand the cube from left to right"}`) and optionally `timeoutSeconds`. The session snapshots the profile: later profile edits do not change it. A robot runs one session at a time.
+
+In the app, with a profile that records during a live session: Live control on the robot's page, the arrow beside "Record", "Dataset", then "Record"; the parameters are under the "..." menu, "Dataset settings". With any other profile "Dataset" cannot be chosen there, and the menu says why. The recording goes on when the live session ends. "Video" there makes a video of the cameras, not a Dataset (`intervention-session`, Start and stop a video).
 
 ### 6. Watch, then stop or abort
 
@@ -158,14 +170,14 @@ Poll `recording-sessions.get` every 10 seconds. Report status changes, with `pro
 | `status` | Meaning |
 | --- | --- |
 | `requested` | accepted. `statusReason` `robot_offline`: held until the robot reconnects |
-| `dispatched`, `starting` | sent to the robot; `rfabricd` is launching the recorder |
-| `recording` | the recorder runs |
+| `dispatched`, `starting` | sent to the robot; the recorder starts and has written no frame yet, so nobody should show the task yet. A recording without cameras by another recorder than `rfabric-record` stays `starting` to its end: it cannot be stopped, only its timeout ends and saves it |
+| `recording` | the recorder has taken its first frame: from now on everything is recorded |
 | `finalizing` | asked to finish; writing its files |
 | `completed` | the recorder ended cleanly; the recording may upload |
 | `failed` | see `failureReason`: `code`, `message`, `exitCode`, `stderrTail` |
-| `aborted` | killed. The files stay on the robot and never upload automatically |
+| `aborted` | killed. Nothing uploads automatically. `rfabric-record` removes the unfinished episode; other recorders may leave files on the robot |
 
-- **Stop** (`recording-sessions.stop`, optional `reason`): only while `recording`. The recorder finishes and the result is kept. Use it when the operator has enough episodes.
+- **Stop** (`recording-sessions.stop`, optional `reason`): only while `recording`; one that is still `starting` can only be aborted. The recorder finishes and the result is kept. Use it when the operator has enough episodes.
 - **Abort** (`recording-sessions.abort`): from any state before the end. Use it for a bad setup. Say before the call that the recorder is killed and the recording will not upload by itself.
 - The recorder may also end by itself (all episodes done): the session goes straight to `completed`.
 - Discarding or re-recording a single episode happens in the recorder at the robot, not in rFabric.
@@ -240,11 +252,15 @@ Refusals of the recording and campaign operations use the general codes `VALIDAT
 | Start 422, `recording_profile_missing` | no profile on the robot | step 3 |
 | Start 422, `parameter_missing` or `parameter_undeclared` | `parameters` do not match the placeholders | `parameter` in `details` names it; send exactly one value per placeholder |
 | Start 409, `session_active` | the robot is already recording | `details.activeSessionId`: watch, stop or abort that one |
+| Start 409, `live_session_active` | the robot's live session runs, and the profile has `recordsDuringLiveSession` false | save a profile with `rfabric-record` (step 3), or, when the user agrees, end the live session `details.interactiveMediaSessionId` with `interactive-media-sessions.end`: that ends it for everyone in it |
 | Stop 409 | the session is not `recording` | abort it instead, or it has already ended |
 | `failed`, `session_conflict` | the robot was already running another session | wait for that session, or stop it, then start again |
-| `failed`, `rfabricd_restart` | `rfabricd` restarted while the session ran; what was recorded stays on the robot and does not upload by itself | start a new session; upload the partial recording by command if the user wants it |
+| `failed`, `rfabricd_restart` | `rfabricd` restarted while the session ran; nothing uploads by itself. `rfabric-record` drops the unfinished episode, another recorder may leave a partial recording on the robot | start a new session; look at the robot's inventory first when the user wants a partial recording |
 | `failed`, `data_root_unwatched` or `dataset_format_mismatch` | the folder is not watched on the robot, or its format differs from the profile's | step 2, then save the profile again |
-| `failed`, `process_exit` | the recorder crashed | show `exitCode` and `stderrTail`; fix the command or the hardware setup |
+| `failed`, `follower_running` | the command opens the arms itself, and the follower on the robot holds them; the recorder was not started | save a profile with `rfabric-record` (step 3), or stop `rfabric-arms` on the robot for this recording |
+| `failed`, `nothing_recorded` | the recorder ended without an error and wrote no new dataset with a frame under `dataRoot` | check that the output path is a new folder under `dataRoot`, not an existing dataset |
+| `failed`, `process_exit` | the recorder ended with an error | show `exitCode` and `stderrTail`; fix the command or the hardware setup |
+| `failed`, `recorder_failed` | `rfabric-record` could not record; `failureReason.message` says the cause and what to do | show that message and follow it |
 | `failed`, `spawn_failed` or `invalid_template` | the program was not found or the command is wrong | absolute path in `commandTemplate`; check `env` |
 | `failed`, `timeout` | the session passed its deadline: the robot stayed offline, or the recorder failed when asked to finish at the timeout | check the robot is `online`; raise `timeoutSeconds` |
 | `failed`, `finalization_timeout` | the recorder did not exit after being asked to finish, and was killed | raise `finalizationWindowSeconds`; check the recorder finishes on an interrupt signal |
@@ -276,7 +292,7 @@ Refusals of the recording and campaign operations use the general codes `VALIDAT
 | Watched folders | `rfabric robot settings effective <robot-id>` |
 | Recording profile | `rfabric robot record profile get <robot-id>`, `rfabric robot record profile set <robot-id> --data @profile.json` |
 | Upload rules | `rfabric robot settings effective <robot-id>`, `rfabric robot settings set <robot-id> rfabricd.datasets.autoUpload=true`, `rfabric robot settings unset <robot-id> <key>`, `rfabric robot settings effective-all rfabricd.datasets.autoUpload` |
-| Start | `rfabric robot record start --robot <robot-id> --param episodes=50 --param task="..." [--timeout <seconds>]` |
+| Start | `rfabric robot record start --robot <robot-id> --param task="..." [--timeout <seconds>]` |
 | Watch | `rfabric robot record status <session-id>`, `rfabric robot record status --robot <robot-id>` |
 | Stop, abort | `rfabric robot record stop <session-id> --reason "..."`, `rfabric robot record abort <session-id> --reason "..."` |
 | Recordings on the robot | `rfabric robot dataset list <robot-id>`, `rfabric robot dataset upload <robot-id> <dataset-id> [--priority incident]` |

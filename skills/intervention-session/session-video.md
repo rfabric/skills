@@ -24,7 +24,7 @@ It is not training data: demonstrations for a Dataset are recorded on the robot 
 | `completed` | ready to download; `sizeBytes` is its size |
 | `failed` | there is no file; `failureReason` says why (below). The session goes on |
 
-In the app: "Record" in the middle of the bottom bar of Live control starts what was chosen last, and the same button, now "Stop" with the running time, stops it. The arrow beside it chooses what the next press records: "Video", "Dataset" or "Video + dataset". Videos of a session that ended: the robot's page, Activity, the session, "Videos".
+In the app: "Record" in the middle of the bottom bar of Live control starts what was chosen last, and the same button, now "Stop" with the running time, stops it. The arrow beside it chooses what the next press records: "Video", "Dataset" or "Video + dataset"; the two with a dataset need a recording setup that records during a live session (`robot-recording`). Videos of a session that ended: the robot's page, Activity, the session, "Videos".
 
 ## Record every session by itself
 
