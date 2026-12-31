@@ -157,7 +157,7 @@ A scenario pins one `world` version, one `robot` version (or none) and any numbe
 | --- | --- |
 | `format` | always; it must be in the profile's `capabilities` `formats` for its role (`world` or `robot`) |
 | `embodiment` | a `robot_description` version, or a scene version whose world contains the robot: what the robot observes and commands (control rate, action groups, state, cameras, sensors), only with parts the profile's `capabilities` `embodiment` list. A scenario takes it from the robot version it pins |
-| `rootPath` | the content is a `.tar` or `.tar.gz` archive: the root document inside it |
+| `rootPath` | the content is a `.zip`, `.tar` or `.tar.gz` archive: the root document inside it |
 | `dependencies` | the content references other versions, for example each object a scene includes; each must already have content |
 | `parameters` | scenarios should vary a value of the scene (a ramp angle, a friction, a light): each scene parameter binds a name, type and range to one place in the document. Supported for `openusd`, `mjcf` and `sdf` |
 | `license` | the licence is known: an object such as `{"spdx": "<SPDX id>"}` |

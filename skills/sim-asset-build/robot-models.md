@@ -36,7 +36,7 @@ Who publishes a version from a repository or local files:
 
 - **Catalog**: `sim-assets.catalog` lists the robots (`query` `search`, `maker`, `robotType`, `format`). An entry has `formats`, and each format its `versions`, newest first; a copy takes the newest. Show the user the matches for their robot: maker, robot type and formats of the entry, and from the newest version its `license`, the repository and commit in its `source`, and its picture, `previews.thumbnailUrl`. The user picks before you copy, because the copy is published at once.
 - **Repository**: the URL has the form `https://github.com/<owner>/<name>[/tree/<revision>/<dir> | /blob/<revision>/<path>]` or `https://huggingface.co/[datasets/|spaces/]<repository id>[...]`. `sim-assets.sources-resolve` with body `workspaceId`, `url` and, for a revision containing `/`, `revision` returns the `commit` and the `files` under the URL's directory; a file with a non-null `format` is a root document. Show the user the root documents found and which one you will import. The repository must be public.
-- **Local files**: a root document, or a `.tar` or `.tar.gz` archive that holds it and every file it references.
+- **Local files**: a root document, or a `.zip`, `.tar` or `.tar.gz` archive that holds it and every file it references.
 
 ### 2. Copy, import or upload
 
