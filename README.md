@@ -176,7 +176,7 @@ Every error reason a skill names (`` `reason` `invoice_not_collectable` ``) must
 
 Every event type a skill gives a webhook field (`` `eventType` `trainingRun.statusChanged` ``, or `eventTypes` / `eventSelectors` in a JSON example) and every event family it names as a family (`` family `statement.*` ``) is checked against the event catalog the deployment of `RFABRIC_MCP_URL` serves (`/api/event-catalog`, with `RFABRIC_MCP_TOKEN`). Without them the test is skipped and says why.
 
-Every money field a skill names (a field ending in `Cents`, alone or as the last step of a path such as `pricing.amountCents`) must be a property of the same OpenAPI document. With no document the test is skipped and says why.
+Every money or link field a skill names (a field ending in `Cents` or `Url`, alone or as the last step of a path such as `pricing.amountCents` or `previews.thumbnailUrl`) must be a property of the same OpenAPI document. With no document the test is skipped and says why.
 
 Every workflow skill's `SKILL.md` has the sections of [Layout](#layout) in their order: At a glance, Before you start, Steps, Problems, Done when and Next; Decisions, when present, between Before you start and Steps; The rfabric CLI, when present, last. Other sections may sit between them. This test needs no deployment.
 
