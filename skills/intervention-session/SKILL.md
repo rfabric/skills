@@ -67,7 +67,7 @@ These calls change who controls the robot. Before each one, in every step below,
 | `intervention-operations.sweep` | every claim past its release time returns to `requested` with nobody in control; `live` sessions are untouched | "Operators whose claim is past its release time lose that session." |
 | `intervention-sessions.end` | the session is `completed` and the operator leaves the robot's session; an arm holds its present position: it does not return home or power down. With nobody else in that session (someone watching, a model, a conversation) and no video running that a person started, it ends too: the robot stops streaming. A model still in the session goes to standby and moves nothing until somebody switches it on (`remote-inference`, step 8); an evaluation run in it ends and waits for review, and its job starts no further run until somebody continues it (`evaluation-job`, Problems) | "Your remote control ends now." Add, with a model in the session: "The model stays off until you switch it on." |
 | `intervention-sessions.cancel` | a session that never went live is withdrawn. If the operator had claimed it and already joined the robot's session, every model in it goes to standby, and an evaluation run in it ends and waits for review, and its job starts no further run until somebody continues it (`evaluation-job`, Problems) | "The request is withdrawn." Add, when the operator had joined and a model is in the session: "The model stays off until you switch it on." When no operator had joined: "This does not stop a model that is driving the robot now." |
-| "Test stop" under "Teleoperate" in Live control | the app requests the session, or takes the one that waits, then claims and starts it: the user controls the robot, and it can move once it joins | the lines for claim and start, inside the "Your turn" block of step 6 |
+| "Teleoperate" in Live control | the app requests the session, or takes the one that waits, then claims and starts it: the user controls the robot, and it can move once it joins | the lines for claim and start, inside the "Your turn" block of step 6 |
 
 If the robot loses its connection mid-session, the robot's session becomes `failed` (`robot_disconnected`), the intervention fails with it, and the follower holds position once commands stop arriving. An evaluation on that robot starts no further run until somebody continues it (`evaluation-job`, Problems). Remote control is not a safety system: the emergency stop at the robot is.
 
@@ -104,15 +104,22 @@ operator's input into motor commands. Without the follower the operator sees vid
      [[media_bridge.cameras]]
      track_name = "head"
      device = "/dev/video0"
-   Add  rotation = 180  for a camera mounted upside down (0 and 180 only).
+     width = 800
+     height = 600
+     framerate = 30
+   Width and height are even numbers the camera offers. Add  rotation = 180  for a camera mounted
+   upside down (90 or 270 for a quarter turn). rfabricd opens each camera once and shares it with the
+   live view and with dataset recording, so no other program on the robot may open it.
 3. Control bridge, in the same file: under [lerobot_bridge] set
      enabled = true
      socket_path = "/run/rfabric/control.sock"
 4. Follower. Copy the template the package ships, /etc/rfabric/arms.env.example, to /etc/rfabric/arms.env
-   (mode 0600, owned by rfabric:rfabric) and edit it for your arms: robot type, serial ports, calibration id.
-   It documents a bimanual and a single-arm SO-101 on stock LeRobot. Install the follower into the
-   Python environment the file names (the rfabric user must be able to read it), with the command it gives:
-     uv pip install --python /opt/rfabric/arms/.venv/bin/python 'lerobot[feetech]' lerobot-teleoperator-rfabricd
+   (mode 0600, owned by rfabric:rfabric) and edit it for your arms: robot type, serial ports, calibration id,
+   and in --robot.cameras the name (camera), size and rate (fps) of each camera from action 2: dataset
+   recordings take their pictures from there. It runs rfabric-follower and documents a bimanual and a
+   single-arm SO-101. Install the follower into the Python environment the file names (the rfabric user
+   must be able to read it); without "dataset" it drives the arms but cannot record:
+     uv pip install --python /opt/rfabric/arms/.venv/bin/python 'lerobot[feetech,dataset]' lerobot-teleoperator-rfabricd
    Optional: add --teleop.home_pose='{<joint>: <position>, ...}' to RFABRIC_ARMS_ARGS, the pose Home
    drives the arms to; a joint left out goes to 0.
 5. Apply: restart rfabricd so it reads the config, then start the follower now and at every boot:
@@ -131,7 +138,7 @@ before Live control lets you move.
 
 Another follower, such as `rfabric-yam-bridge` for i2rt YAM arms (home pose: `--home`, or `--left-home` and `--right-home`), goes into the same `/etc/rfabric/arms.env` in place of the LeRobot command.
 
-When the robot has an `embodiment` in rFabric (`robots.get`; `remote-inference` declares it), it must name the follower's arms and joints in the follower's order, or the robot never attaches the follower: Live control shows the cameras but stays at "Checking the stop", and a session with a model is refused (`embodiment_fingerprint_mismatch`). Its `maxRate` per arm also caps how fast the operator's joint targets, joint jogs and Home move the arm. Such a robot does not offer gripper tip control (moving the gripper in space with the gamepad sticks or the gripper keys), because tip control would bypass `maxRate`: the operator drives each joint, and the gamepad's left stick drives the first two joints. A robot without an embodiment keeps tip control, with no limits.
+When the robot has an `embodiment` in rFabric (`robots.get`; `remote-inference` declares it), it must name the follower's arms and joints in the follower's order, or the robot never attaches the follower: Live control shows the cameras and says "Arm driver not connected" (its name for the follower), and a session with a model is refused (`embodiment_fingerprint_mismatch`). Its `maxRate` per arm also caps how fast the operator's joint targets, joint jogs and Home move the arm. Such a robot does not offer gripper tip control (moving the gripper in space with the gamepad sticks or the gripper keys), because tip control would bypass `maxRate`: the operator drives each joint, and the gamepad's left stick drives the first two joints. A robot without an embodiment keeps tip control, with no limits.
 
 ### 3. Request the session
 
@@ -183,30 +190,32 @@ Your turn - rFabric app in your browser, Live control of the robot
 Why: you drive. I cannot send motion or see the video; I follow the session and keep the record.
 
 1. Open https://app.rfabric.io/open/<robotId> and choose "Live control". The cameras open; nobody controls the robot yet.
-2. Choose "Teleoperate". It lists what must hold: the robot is online, in service, and no one else holds control.
-   The emergency stop at the robot must be in reach: yours, or of a person there who watches the robot for you.
-   Then tick "I can see the robot and reach the stop" and choose "Test stop". From that click you control this robot:
-   nobody else can drive it, and a model that drove it is paused.
-3. Wait while the robot proves that it stops on command ("Checking the stop"); when the workspace requires that test,
-   you cannot move before it passes. If it fails: "Run stop test again".
-4. When the bottom bar shows "Hold to drive", hold it or Space to drive and let go to stop; otherwise the keys and
-   gamepad drive directly. Press Esc or "Stop" to request a stop.
+2. First make sure that the emergency stop at the robot is in reach: yours, or of a person there who watches the
+   robot for you. Then choose "Teleoperate". From that click you control this robot: nobody else can drive it, and
+   a model that drove it is paused. If you do not get control, a message at the button says why and what to do.
+3. Wait while the robot proves by itself that it stops on command ("Checking the stop" in the bottom bar); when the
+   workspace requires that test, you cannot move before it passes. If it says "The robot did not confirm the stop":
+   "Check again".
+4. When the bottom bar shows "Hold to drive", hold it or Space to drive and let go to stop; when it shows "Ready",
+   the keys and gamepad drive directly. Press Esc or "Stop" to request a stop.
    - "Your controls are locked" does not mean the robot has stopped. A model or evaluation may still move it.
      "State not known" means Live control cannot confirm what is driving it.
    - Choose "Stop again" when available. If the robot does not stop or anyone is at risk, use the robot's own emergency stop immediately.
    - "Release stop" appears with "Motion stopped" only once nothing else can drive the robot. Check that the area is clear before driving again.
-   "Controls" has speed, joints, gripper and home. The "..." menu, "Keyboard shortcuts", lists the keys and the gamepad.
+   "Controls" has two tabs: "Manual" (speed, joints, gripper, home) and "Leader arms". The "..." menu,
+   "Keyboard shortcuts", lists the keys and the gamepad.
 5. To keep a video: "Record" in the middle of the bottom bar (its arrow chooses "Video"). The same button stops it.
 6. Somebody else should drive: "Controls", "Hand off control", "Offer control". You keep control until they accept.
-7. When you are finished: "Controls", "Release control", or "End session", which also ends the live view for everyone.
-   Pick how it went: Success, Partial, Failed or Re-record.
+7. When you are finished: "Release" beside "Teleoperating" at the top, or "End session", which also ends the live
+   view for everyone. The arm stops and you are asked "How did it go?": Success, Partial, Failed or Re-record.
+   That answer releases control; closing the question keeps it.
 
 Limits for this session: keys, gamepad and on-screen controls capped at <speedCapPercent> % speed, control locks above <lockoutThresholdMs> ms round trip.
 Bring back: tell me when you ended it, or the exact message on screen if something blocks you.
 Then I: confirm the session is completed and report how it ended and which videos there are.
 ```
 
-Fill the limits from step 5; on the shortest path leave that line out. When you already claimed and started the session (steps 4 and 5), Live control says "You have control of <robot name>": replace action 2 with "Drive here". SO-101 leader arms at the user's machine: hand over the block in `leader-arms.md` in this skill's directory first. Live control gets its own join token from `interactive-media-sessions.connect-token` for the intervention's `interactiveMediaSessionId`: a credential for the robot's room, valid 5 minutes and issued only to a member who is in that session as an operator, a viewer or a listener of its conversation; one who is several names which with `participantId`. Do not call that operation yourself, since the token would land in this conversation.
+Fill the limits from step 5; on the shortest path leave that line out. When you already claimed and started the session (steps 4 and 5), Live control says "You drive in another window": replace action 2 with "Drive here". SO-101 leader arms at the user's machine: hand over the block in `leader-arms.md` in this skill's directory first. Live control gets its own join token from `interactive-media-sessions.connect-token` for the intervention's `interactiveMediaSessionId`: a credential for the robot's room, valid 5 minutes and issued only to a member who is in that session as an operator, a viewer or a listener of its conversation; one who is several names which with `participantId`. Do not call that operation yourself, since the token would land in this conversation.
 
 ### 7. Follow, hand off, release, decide proposals
 
@@ -265,10 +274,10 @@ All four take `workspaceId` and `since`, optional `until`, and the filters `robo
 | `CONFLICT` (409) on claim, `details` has `reason` `approvals_pending` | the approval was recorded and more approvers are required | report `partialApprovals`; the next approver claims |
 | 403 naming `robot:intervene`, `interventionSession:control` or `interventionSession:view` | the user lacks the permission | name the permission; `member-access` finds why it is missing and what can add it |
 | `VALIDATION_ERROR` (422) on start, `preflight` in `details` | a readiness check failed | read each failed `check` and its `reason`; fix per the table in step 5 |
-| `stop_path` is `fail` or `warn` with a `reason` | `timeout` or "follower did not acknowledge stop": the follower is not answering. "no follower bridge active": the bridge is off or the session is not live. "the operator who gives up control is not in the control roster" or "the interactive media session of the position hold is not active": control changed on the robot while the offer was accepted; read the session again. | on the robot check `rfabric-arms` and the `[lerobot_bridge]` section (step 2), then "Run stop test again" in Live control |
+| `stop_path` is `fail` or `warn` with a `reason` | `timeout` or "follower did not acknowledge stop": the follower is not answering. "no follower bridge active": the bridge is off or the session is not live. "the operator who gives up control is not in the control roster" or "the interactive media session of the position hold is not active": control changed on the robot while the offer was accepted; read the session again. | on the robot check `rfabric-arms` and the `[lerobot_bridge]` section (step 2), then "Check again" in Live control |
 | `failed`, `meta.failureReason` `invite_expired` or `invite_undeliverable` | the robot never joined: it runs `rfabricd-core`, a camera failed, or it is offline | `robots.presence`; on the robot `sudo journalctl -u rfabricd -f` and ask for what it prints; request a new session |
 | `failed`, `meta.failureReason` `robot_disconnected` | the robot left mid-session; the follower holds position | check the robot and its network, then request a new session |
-| Live control shows the cameras but stays at "Checking the stop" | the follower is not running, or its arms and joints do not match the robot's `embodiment` (the robot's log says "follower not attached") | on the robot check `rfabric-arms` and `[lerobot_bridge]` (step 2); the controls appear as soon as the follower connects, the session keeps running |
+| Live control shows the cameras and "Arm driver not connected" | the follower is not running, or its arms and joints do not match the robot's `embodiment` (the robot's log says "follower not attached") | on the robot check `rfabric-arms` and `[lerobot_bridge]` (step 2); the controls appear as soon as the follower connects, the session keeps running |
 | `failed`, `meta.failureReason` `follower_unavailable` | the session holds a model and the follower did not connect to rfabricd within 5 seconds | on the robot check `rfabric-arms` and `[lerobot_bridge]` (step 2) |
 | `failed`, `meta.failureReason` `embodiment_fingerprint_mismatch`, `embodiment_unsupported` or `invalid_payload` | the robot's `embodiment` in rFabric does not describe its follower | correct the embodiment (`remote-inference`, step 3) or set it to `null` with `robots.update` |
 | `failed`, `meta.failureReason` `session_busy`, `join_failed` or `expired_credentials` | the robot is still in an earlier session, or could not join the room in time | wait a minute and request a new session; on repeat, the robot's log as above |
@@ -276,7 +285,7 @@ All four take `workspaceId` and `since`, optional `until`, and the filters `robo
 | `failed`, `meta.failureReason` `follower_position_hold_missing`, `stop_path_unverified` or `embodiment_motion_limit_missing` | the session also holds a model, and the robot is not ready to run one | `remote-inference`, Problems |
 | `failed`, `meta.failureReason` `roster_update_failed` | an operator or source joining or leaving did not reach the robot (publish failed, refused, or unanswered for 60 seconds); the robot's session was ended so nobody keeps control they should not have | check the robot (`robots.presence`, its network), then request a new session |
 | 409 `interactive_media_roster_exhausted` on claim or start | the robot's open session has given out every roster index (0 to 254) | end that session (`interactive-media-sessions.end`), then claim or start again |
-| "Teleoperate" lists "In maintenance" or "Robot offline" and "Test stop" stays off, or Live control says that somebody is driving | out of service, offline, or controlled by the person named | `robot-maintenance`, step 1; bring it online; or step 7 |
+| "Teleoperate" answers "In maintenance" or "Robot offline", or Live control says that somebody is driving | out of service, offline, or controlled by the person named | `robot-maintenance`, step 1; bring it online; or step 7 |
 | handoff 422 or 403 `target_not_eligible`, 403 `gate_policy` | that person lacks a permission or access to the workspace, or the gate policy refuses them | choose from `intervention-sessions.handoff-candidates` |
 | handoff 409 `session_not_live`, `handoff_pending` or `no_pending_handoff` | not `live`; another offer is open; the offer is gone | wait for `live`; withdraw the open offer; ask the operator for a new one |
 | accept 409 `stop_test_failed` | the robot did not confirm the stop; control stayed and the offer is open | check `rfabric-arms` (step 2), then accept again |

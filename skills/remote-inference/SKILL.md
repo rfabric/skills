@@ -149,7 +149,7 @@ Say first: once a source is ready the robot moves under the model, with no perso
 - Optional: `selection` per group (`{"arm": {"rule": "freshest", "switchMarginTicks": 2}}`), `recordingPolicy` (`full`: one video of the session starts by itself, which needs `interactiveMediaSession:record`; `none`: only when somebody starts one; left out, the robot's setting decides (`intervention-session`, Record every session by itself)), `maxObservationAgeTicks` (default `chunkSize`: older observations are not offered), `maxCameraSkewTicks` (default 2).
 - A source: `priority` 0 to 999 (operators are 1000), `standby`, `sourceSettings` `refillS` (seconds of queued actions below which the model is asked again; null: back to back).
 - It returns the session `starting`, with `embodimentFingerprint` (compare with the table in step 3) and each source's `embodimentDifferences` (`path`, the model's value, the robot's): tell the user the differences that remain.
-- In the app: Live control on the robot's page, "Run", choose the artifact, action groups and compute, "Run model".
+- In the app: Live control on the robot's page, "Run Autonomy", choose the artifact, action groups and compute, "Run Autonomy". A model the session already has on the same action groups is resumed; another one takes the place of the one that is there, unless the user chooses "Run beside".
 
 ### 6. Wait for live and ready
 
@@ -159,7 +159,9 @@ Poll `interactive-media-sessions.get` every 5 seconds and report changes:
 | --- | --- |
 | session `starting` | the robot was invited and has not joined; the invite lasts 5 minutes |
 | session `live` | the robot joined the room |
-| source `joining` | its machine starts, pulls the image and warms the model up |
+| source `joining`, `stage` null | its machine is being prepared |
+| source `joining`, `stage` `staging` | the weights and the image are fetched |
+| source `joining`, `stage` `joining` | the model starts and joins the room |
 | source `ready` | warm: from now it can drive its groups |
 | session `failed` | `failureReason` says why: Problems |
 
@@ -171,7 +173,7 @@ Poll `interactive-media-sessions.get` every 5 seconds and report changes:
 - `transportStats.sources[]` per source: `selectedTicks` and `switches` (who drove), `delayTicksP95` (ticks between observation and arrival), `inferenceMsP95`, `transportDelayMsP95`, `limited` (commands cut to `maxRate`), `starvationTicks`, `stops`, `dropped` with `droppedReasons`.
 - `degradedReasons`: `relayed_path` (the robot's connection is relayed, slower) or `camera_reduced` (the robot sends smaller or slower video).
 
-The live view: `https://app.rfabric.io/open/<robotId>`, "Live control". Its bottom bar names the non-evaluation model and its state: "Pause" puts it on standby, "Resume" switches it on again, and "Stop" (Esc) pauses non-evaluation models.
+The live view: `https://app.rfabric.io/open/<robotId>`, "Live control". The top of the page names the non-evaluation model and its state ("Preparing", "Loading", "Joining", "Running", "Paused"): "Pause" puts it on standby, "Resume" switches it on again, and its name opens "Models", which says per model what it drives now. "Stop" (Esc) in the bottom bar pauses non-evaluation models.
 
 Live control labels the source "Evaluation" and names a missing camera as "Waiting for camera <name>". With `evaluationJob:cancel`, "Stop" or Esc aborts the run. "Release stop" does not resume it. Each job that can use the robot waits (`run_aborted`) until a person chooses "Continue" on that evaluation (`evaluation-job`, Problems).
 
@@ -179,7 +181,7 @@ Live control labels the source "Evaluation" and names a missing camera as "Waiti
 
 Each change sends the robot the new roster at once. The robot checks a roster with a model as at start: a refusal fails the live session.
 
-- Add: `interactive-media-sessions.create-participants` with the body of one source (step 5). Say first that it may drive once `ready`. While an operator has control, the source joins with `standby: true` regardless of the request. Read the returned participant. Releasing control does not resume it.
+- Add: `interactive-media-sessions.create-participants` with the body of one source (step 5). Say first that it may drive once `ready`. While an operator has control, the source joins with `standby: true` regardless of the request. Read the returned participant. Releasing control does not resume it. An Artifact the session already runs on one of the same groups is refused (`interactive_media_artifact_in_session`): switch that source on instead of adding it again.
 - Re-rank or bench a non-evaluation source: `interactive-media-sessions.update-participants` with `priority` and/or `standby`. Say which source drives each group afterwards. A source put on standby because a person took control (step 9) drives again only after `standby` false.
 - Remove: `interactive-media-sessions.delete-participants`. Its machine stops. Say first which source takes its groups, or that they hold, then stop. The session ends with its last source when nobody else is in it and no video runs that a person started.
 
@@ -208,6 +210,7 @@ Say first: the model stops driving now and the arms hold their present position.
 | 422 `action_group_unknown` | a source names a group the embodiment does not have | use the embodiment's group names |
 | 422 `inference_server_missing` | the Artifact has no policy image (`inference_server` layer) | `artifact-build` |
 | 422 `embodiment_incompatible`, `details.embodimentDifferences` | the model needs another control rate, state or action size, or a camera the robot lacks | another Artifact, or correct the embodiment if it is wrong |
+| 409 `interactive_media_artifact_in_session`, `details` `artifactId` and `participantId` | the source `participantId` already runs this Artifact on at least one of these groups; `participantId` null: the start names the Artifact twice for a group. Nothing was added | use that source (step 8, `standby` false if it is paused), remove it first, or give each source other groups |
 | 409 on a source change | the session ended, or the participant is not a present inference source | read the session |
 | 409 `interactive_media_roster_exhausted`, `details.interactiveMediaSessionId` | the session has given out every roster index (0 to 254; sources and operators that left keep theirs); nothing was added | end the session and start a new one with the sources you need |
 | session `failed`, `failureReason` `roster_update_failed` | a roster change (a source or operator added or removed, a priority or standby change) did not reach the robot: the publish failed, the robot refused it, or it went unanswered for 60 seconds; the session was ended so the robot cannot keep driving on an old roster | `robots.presence` and the robot's network; start a new session |
