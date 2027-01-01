@@ -177,7 +177,7 @@ To leave a claimed session before it is live: say that the request is withdrawn,
 | `session_claimed` | the session is `claimed` or `live` with an operator in control | claim first (step 4) |
 | `stop_path` | the follower acknowledged a stop sent to the robot | `skip` before the session is live: Live control runs it once the follower answers |
 
-2. `intervention-sessions.context`: the limits for this robot. Tell the user before they drive: `deadmanRequired` (hold Space or the "Hold to drive" button to drive, or keep the hold on with Shift+Space or by sliding the button to its right end, until Space or the button is pressed), `speedCapPercent`, `lockoutThresholdMs` and `lockoutReenableThresholdMs` (control locks when the round trip is slower than the first and returns below the second), `requireVerifiedStopPath` (no motion until the stop test passed).
+2. `intervention-sessions.context`: the limits for this robot. Tell the user before they drive: `deadmanRequired` (hold Space or the "Hold to drive" button to drive, or keep the hold on with Shift+Space or by sliding the button to its right end, until Space or the button is pressed; leader arms need no hold), `speedCapPercent`, `lockoutThresholdMs` and `lockoutReenableThresholdMs` (control locks when the round trip is slower than the first and returns below the second), `requireVerifiedStopPath` (no motion until the stop test passed).
 3. Confirm with the user that they have Live control open and that someone at the robot has the emergency stop. Say first: from now the robot can move under remote control, and a model that drives it stops. Then `intervention-sessions.start` with an empty body. It runs the checks again and refuses on a failed one (422, the report is `preflight` in `details`), then invites the robot. Do not send `skipPreflight`.
 4. The response carries `interactiveMediaSessionId`: keep it. When the robot already is in that session (someone watches it, a model drives it, or another intervention runs), the intervention is `live` at once. Otherwise it stays `claimed` until the robot joins: poll `intervention-sessions.get` every 5 seconds for `live`, and tell the user you wait for the robot to join. The invite is valid for 5 minutes; then the robot's session fails (`invite_expired`) and the intervention with it: see Problems.
 
@@ -197,7 +197,7 @@ Why: you drive. I cannot send motion or see the video; I follow the session and 
    workspace requires that test, you cannot move before it passes. If it says "The robot did not confirm the stop":
    "Check again".
 4. When the bottom bar shows "Hold to drive", hold it or Space to drive and let go to stop (Shift+Space, or sliding the held button to its right end, keeps the hold on until Space or the button is pressed or nothing has driven the robot for 30 seconds); when it shows "Ready",
-   the keys and gamepad drive directly. Press Esc or "Stop" to request a stop.
+   the keys and gamepad drive directly; with leader arms it shows "Waiting for the leader arms" until one matches the pose. Press Esc or "Stop" to request a stop.
    - "Your controls are locked" does not mean the robot has stopped. A model or evaluation may still move it.
      "Not known who drives" means Live control cannot confirm what is driving it.
    - Choose "Stop again" when available. If the robot does not stop or anyone is at risk, use the robot's own emergency stop immediately.
