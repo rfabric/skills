@@ -192,7 +192,7 @@ Done when: `robots.get` shows `active`.
 
 Use when the certificate nears its end (it is valid 365 days), the robot's disk was reimaged, its key may have leaked, or `rfabricd doctor` asks for re-enrollment. The Robot must be `active` or `enrolled`, and not on its way to being decommissioned.
 
-1. Choose where the token appears. Recommend the app: on the robot page under Settings > Connection security, "Re-provision identity" asks how long the token works (1 hour to 7 days) and for a tick at "Someone can access the robot"; "Create token" then opens the page "Renew the identity of <name>" with the two commands of point 3 ("1. Enroll it again", "2. Restart it"), filled in. The alternative, `robots.reprovision`, returns the `secret` into this conversation: say so before the call.
+1. Choose where the token appears. Recommend the app: in the `...` menu on the robot's Identity page, or under Settings > Connection security, "Re-provision identity" asks how long the token works (1 hour to 7 days) and for a tick at "Someone can access the robot"; "Create token" then shows "Renew the identity of <name>" with the two commands of point 3 ("1. Enroll it again", "2. Restart it"), filled in. A user without `robot:provision` or without access to Settings sees them in the dialog only: tell them to copy both before closing it. The alternative, `robots.reprovision`, returns the `secret` into this conversation: say so before the call.
 2. Through the operation only: `robots.reprovision` with `ttlSeconds` (60 to 604800; 86400 when omitted). Pick the shortest that covers the trip to the robot, for example 900 when the user sits at it. Show `secret` once in a code block, with where it goes. `robots.get` shows `reprovisioningState` `in_progress` for as long as that token can be used.
 3. Your turn, robot terminal. On a robot that still holds its identity, add `--force-reprovision` to the Enroll command, then restart the running service so it loads the new certificate (service install shown; a per-user install drops `sudo` and `--out-dir`, and restarts by stopping `rfabricd run` with Ctrl+C and running it again):
 
@@ -203,7 +203,7 @@ sudo systemctl restart rfabricd
 
 `--force-reprovision` replaces the identity on disk in one step; without it the command stops with "device is already provisioned". Edits to `/etc/rfabric/rfabricd.toml` survive.
 
-4. Verify: `reprovisioningState` null says only that no token waits, also when it was revoked or ran out unused. Proof is a certificate issued after this started: `rfabric robot-certificate list --robot <robot-id>`, or Settings > Connection security on the robot page. Then steps 4 and 6. The certificate before it is superseded.
+4. Verify: `reprovisioningState` null says only that no token waits, also when it was revoked or ran out unused. Proof is a certificate issued after this started: `rfabric robot-certificate list --robot <robot-id>`, or Settings > Connection security on the robot page. Both need `robot:provision`: a user who has only `robot:reprovision` asks someone with it to confirm the new certificate. Then steps 4 and 6. The certificate before it is superseded.
 
 ## Replace: new hardware takes over
 
