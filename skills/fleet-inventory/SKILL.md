@@ -88,7 +88,7 @@ Read every page before you conclude:
 
 Show the user one table: fleet, site, environment, robots in it, and the robots in no fleet. Propose changes from it; do not start creating.
 
-On the robot page, open Embodiment for devices or Capabilities for tasks and missions. Config holds "Placement and fleet" and "Settings".
+On the robot page, open Embodiment for devices or Capabilities for tasks and missions. The `...` menu on Identity holds "Edit robot" (name, type, model, tags and the like), "Move robot" (fleet; "Add to fleet" when it is in none) and "Change placement" (site and area; "Set placement" when it has no site). Region in that dialog only narrows the sites: a robot is in the region of its site. Config holds "Placement and fleet" and "Settings".
 
 ### 2. Sites and fleets
 
