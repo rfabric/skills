@@ -16,9 +16,9 @@ Why: Live control drives the robot from your leaders through the leader relay; o
    rfabric-leader-relay --teleop.type=bi_so_leader --teleop.id=<id> --teleop.left_arm_config.port=<port> --teleop.right_arm_config.port=<port> --arms='[left,right]' --origins='[https://app.rfabric.io]'
 3. It prints one line with an address and a token. First time in this browser: open https://127.0.0.1:8791/ and
    accept its certificate.
-4. Once you control the robot in Live control: "Controls", "Leader arms", paste that line into either field (it
-   fills both) and choose "Pair". When the browser asks whether the page may reach this computer, allow it.
-   You can pair before the stop test passed and before the arm driver is connected.
+4. In Live control: "Leader arms" in the bottom bar before you drive, or in "Controls" while you drive. Paste that
+   line into either field (it fills both) and choose "Pair". When the browser asks whether the page may reach this
+   computer, allow it. Then "Teleoperate". The pairing stays when you release and drive again.
 5. Pose each leader like its follower: an arm follows once every joint is within 20 degrees (the gripper within 20 of
    its 0..100), and after any stop it waits for that match again. Leader arms move the robot only while the
    "Leader arms" tab is chosen; in "Manual" they stay paired and send nothing. When you must hold
