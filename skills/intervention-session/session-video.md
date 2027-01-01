@@ -36,7 +36,7 @@ Say first: "From the next session on, everyone in view of these robots' cameras 
 - It does not keep a session open: the session closes 60 seconds after its last user left, and the video is kept.
 - One session otherwise: `recordingPolicy` on `interactive-media-sessions.create`.
 
-In the app: Settings of the workspace, Robots, or on the robot's page Settings, then "Settings" under "Management": "Record live sessions".
+In the app: Settings of the workspace, Robots, or on the robot's page Settings: "Record live sessions".
 
 ## Refusals and failed videos
 
