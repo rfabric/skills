@@ -191,7 +191,7 @@ Why: you drive. I cannot send motion or see the video; I follow the session and 
 
 1. Open https://app.rfabric.io/open/<robotId> and choose "Live control". The cameras open; nobody controls the robot yet.
 2. First make sure that the emergency stop at the robot is in reach: yours, or of a person there who watches the
-   robot for you. Then choose "Teleoperate". From that click you control this robot: nobody else can drive it, and
+   robot for you. Then open "Nobody drives" at the top and choose "Teleoperate". From that click you control this robot: nobody else can drive it, and
    a model that drove it is paused. If you do not get control, a message at the button says why and what to do.
 3. Wait while the robot proves by itself that it stops on command ("Checking the stop" in the bottom bar); when the
    workspace requires that test, you cannot move before it passes. If it says "The robot did not confirm the stop":
@@ -199,14 +199,14 @@ Why: you drive. I cannot send motion or see the video; I follow the session and 
 4. When the bottom bar shows "Hold to drive", hold it or Space to drive and let go to stop (Shift+Space keeps the hold on until Space is pressed or nothing has driven the robot for 30 seconds); when it shows "Ready",
    the keys and gamepad drive directly. Press Esc or "Stop" to request a stop.
    - "Your controls are locked" does not mean the robot has stopped. A model or evaluation may still move it.
-     "State not known" means Live control cannot confirm what is driving it.
+     "Not known who drives" means Live control cannot confirm what is driving it.
    - Choose "Stop again" when available. If the robot does not stop or anyone is at risk, use the robot's own emergency stop immediately.
    - "Release stop" appears with "Motion stopped" only once nothing else can drive the robot. Check that the area is clear before driving again.
    "Controls" has two tabs: "Manual" (speed, joints, gripper, home) and "Leader arms". The "..." menu,
    "Keyboard shortcuts", lists the keys and the gamepad.
 5. To keep a video: "Record" in the middle of the bottom bar (its arrow chooses "Video"). The same button stops it.
 6. Somebody else should drive: "Controls", "Hand off control", "Offer control". You keep control until they accept.
-7. When you are finished: "Release" beside "Teleoperating" at the top, or "End session", which also ends the live
+7. When you are finished: "You drive" at the top, then "Supervise", or "End session" at the top right, which also ends the live
    view for everyone. The arm stops and you are asked "How did it go?": Success, Partial, Failed or Re-record.
    That answer releases control; closing the question keeps it. Once the session has ended or was cancelled, by whomever,
    the app returns to the robot's page and says so, with "View session" to open its record and videos. A session that
@@ -232,7 +232,7 @@ Fill the limits from step 5; on the shortest path leave that line out. When you 
 - **Models after a person had control**: each non-evaluation model stays on standby, also after a handoff, a force release or the end of the intervention. When the user wants one to drive again, say that it will move the robot, then `interactive-media-sessions.update-participants` with `standby` false (`remote-inference`, step 8).
 - A source added during a started intervention joins with `standby: true` even if requested otherwise. Check the returned participant before describing what can move.
 - Read the session participant's `evaluationRun` to identify an evaluation source. It is null if the participant serves no run. Session viewers can see `id`, `status`, `dispatchedAt`, `abortRequestedAt` and `missingCameras` without seeing results or subject. The run controls that source. Changing `standby` returns 409 `interactive_media_participant_evaluation_run` with `details.evaluationRunId`. To stop it, explain the effect and use `evaluation-runs.abort` with `evaluationRun.id`. Within scope, `evaluationJob:cancel` alone suffices even for restricted results. The answer omits information hidden by restricted or blind protocols.
-- Live control labels the source "Evaluation" and names a missing camera as "Waiting for camera <name>". With `evaluationJob:cancel`, "Stop" or Esc aborts the run. "Release stop" does not resume it. Each job that can use the robot waits (`run_aborted`) until a person chooses "Continue" on that evaluation (`evaluation-job`, Problems).
+- Live control says "An evaluation drives" and names a missing camera as "Waiting for camera <name>". With `evaluationJob:cancel`, "Stop" or Esc aborts the run. "Release stop" does not resume it. Each job that can use the robot waits (`run_aborted`) until a person chooses "Continue" on that evaluation (`evaluation-job`, Problems).
 - **Proposals**: a participant proposes an action with `intervention-operations.sessions-proposals` (`description`, optional `parameters` and `preview`, `expiresInSeconds` from 30 to 3600, 120 when omitted). Keep the returned `ivpr_...` id: there is no list. Another participant decides with `intervention-operations.proposals-decision` (`approve`, optional `reason`). rFabric records the decision and does not execute anything: the operator acts on an approved proposal. Statuses: `pending`, `approved`, `rejected`, `expired`, `escalated`.
 - **Notes on the timeline**: `intervention-sessions.timeline` with `kind` and `detail` records what the operator reports, for example an incident.
 
