@@ -196,7 +196,7 @@ Why: you drive. I cannot send motion or see the video; I follow the session and 
 3. Wait while the robot proves by itself that it stops on command ("Checking the stop" in the bottom bar); when the
    workspace requires that test, you cannot move before it passes. If it says "The robot did not confirm the stop":
    "Check again".
-4. When the bottom bar shows "Hold to drive", hold it or Space to drive and let go to stop (Shift+Space keeps the hold on until Space is pressed); when it shows "Ready",
+4. When the bottom bar shows "Hold to drive", hold it or Space to drive and let go to stop (Shift+Space keeps the hold on until Space is pressed or nothing has driven the robot for 30 seconds); when it shows "Ready",
    the keys and gamepad drive directly. Press Esc or "Stop" to request a stop.
    - "Your controls are locked" does not mean the robot has stopped. A model or evaluation may still move it.
      "State not known" means Live control cannot confirm what is driving it.
