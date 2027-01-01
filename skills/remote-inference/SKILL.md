@@ -126,7 +126,7 @@ The numbers above show the shape only; take each from the user or the model:
 - `cameras`: names, size and rate as the model consumes them. The robot publishes at that size.
 - Do not send `size`, `names` or `width`: rFabric derives them (`embodiment_derived_field`).
 
-Tell the user: this embodiment also applies to every intervention on the robot, and its `maxRate` caps the operator's joint targets, joint jogs and Home. With an embodiment the robot does not offer gripper tip control (moving the gripper in space with the gamepad or the gripper keys), because tip control would bypass `maxRate`: operators drive each joint instead. A robot without an embodiment keeps tip control, with no limits.
+Tell the user: this embodiment also applies to every intervention on the robot, and its `maxRate` caps the operator's joint targets, joint jogs and Home. It does not cap gripper tip control (moving the gripper in space with the gamepad or the gripper keys), which the robot offers whenever its follower accepts it, with or without an embodiment: there the follower's own speeds and joint ranges apply, not `maxRate`, `low` or `high`.
 
 ### 4. Pick the Artifact
 
@@ -149,7 +149,7 @@ Say first: once a source is ready the robot moves under the model, with no perso
 - Optional: `selection` per group (`{"arm": {"rule": "freshest", "switchMarginTicks": 2}}`), `recordingPolicy` (`full`: one video of the session starts by itself, which needs `interactiveMediaSession:record`; `none`: only when somebody starts one; left out, the robot's setting decides (`intervention-session`, Record every session by itself)), `maxObservationAgeTicks` (default `chunkSize`: older observations are not offered), `maxCameraSkewTicks` (default 2).
 - A source: `priority` 0 to 999 (operators are 1000), `standby`, `sourceSettings` `refillS` (seconds of queued actions below which the model is asked again; null: back to back).
 - It returns the session `starting`, with `embodimentFingerprint` (compare with the table in step 3) and each source's `embodimentDifferences` (`path`, the model's value, the robot's): tell the user the differences that remain.
-- In the app: Live control on the robot's page, "Run Autonomy", choose the artifact, action groups and compute, "Run Autonomy". A model the session already has on the same action groups is resumed; another one takes the place of the one that is there, unless the user chooses "Run beside".
+- In the app: Live control on the robot's page, "Nobody drives" at the top, "Run Autonomy", choose the artifact, action groups and compute, "Run Autonomy". A model the session already has on the same action groups is resumed; another one takes the place of the one that is there, unless the user chooses "Run beside".
 
 ### 6. Wait for live and ready
 
@@ -173,9 +173,9 @@ Poll `interactive-media-sessions.get` every 5 seconds and report changes:
 - `transportStats.sources[]` per source: `selectedTicks` and `switches` (who drove), `delayTicksP95` (ticks between observation and arrival), `inferenceMsP95`, `transportDelayMsP95`, `limited` (commands cut to `maxRate`), `starvationTicks`, `stops`, `dropped` with `droppedReasons`.
 - `degradedReasons`: `relayed_path` (the robot's connection is relayed, slower) or `camera_reduced` (the robot sends smaller or slower video).
 
-The live view: `https://app.rfabric.io/open/<robotId>`, "Live control". The top of the page names the non-evaluation model and its state ("Preparing", "Loading", "Joining", "Running", "Paused"): "Pause" puts it on standby, "Resume" switches it on again, and its name opens "Models", which says per model what it drives now. "Stop" (Esc) in the bottom bar pauses non-evaluation models.
+The live view: `https://app.rfabric.io/open/<robotId>`, "Live control". The top of the page says who drives, for example "Nobody drives" or the model's name with "drives". It opens "Who drives", which lists per model its state ("Preparing", "Loading", "Joining", "Running", "Paused") and what it drives now: "Pause" puts it on standby, "Resume" switches it on again, "Pause all" pauses every driving model that is not an evaluation's, and "Ask first" puts a lower model before the others for the action groups they share. "Stop" (Esc) at the top right, on a phone at the bottom right, pauses non-evaluation models.
 
-Live control labels the source "Evaluation" and names a missing camera as "Waiting for camera <name>". With `evaluationJob:cancel`, "Stop" or Esc aborts the run. "Release stop" does not resume it. Each job that can use the robot waits (`run_aborted`) until a person chooses "Continue" on that evaluation (`evaluation-job`, Problems).
+Live control says "An evaluation drives" and names a missing camera as "Waiting for camera <name>". "Open the run" under "Who drives" shows the run without stopping it. With `evaluationJob:cancel`, "Stop" or Esc aborts the run. "Release stop" does not resume it. Each job that can use the robot waits (`run_aborted`) until a person chooses "Continue" on that evaluation (`evaluation-job`, Problems).
 
 ### 8. Change the sources
 
