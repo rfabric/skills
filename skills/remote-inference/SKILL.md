@@ -173,9 +173,9 @@ Poll `interactive-media-sessions.get` every 5 seconds and report changes:
 - `transportStats.sources[]` per source: `selectedTicks` and `switches` (who drove), `delayTicksP95` (ticks between observation and arrival), `inferenceMsP95`, `transportDelayMsP95`, `limited` (commands cut to `maxRate`), `starvationTicks`, `stops`, `dropped` with `droppedReasons`.
 - `degradedReasons`: `relayed_path` (the robot's connection is relayed, slower) or `camera_reduced` (the robot sends smaller or slower video).
 
-The live view: `https://app.rfabric.io/open/<robotId>`, "Live control". The top of the page says who drives, for example "Nobody drives" or the model's name with "drives". It opens "Who drives", which lists per model its state ("Preparing", "Loading", "Joining", "Running", "Paused") and what it drives now: "Pause" puts it on standby, "Resume" switches it on again. "Stop" (Esc) at the top right, on a phone at the bottom right, pauses non-evaluation models.
+The live view: `https://app.rfabric.io/open/<robotId>`, "Live control". The top of the page says who drives, for example "Nobody drives" or the model's name with "drives". It opens "Who drives", which lists per model its state ("Preparing", "Loading", "Joining", "Running", "Paused") and what it drives now: "Pause" puts it on standby, "Resume" switches it on again, "Pause all" pauses every driving model that is not an evaluation's, and "Ask first" puts a lower model before the others for the action groups they share. "Stop" (Esc) at the top right, on a phone at the bottom right, pauses non-evaluation models.
 
-Live control says "An evaluation drives" and names a missing camera as "Waiting for camera <name>". With `evaluationJob:cancel`, "Stop" or Esc aborts the run. "Release stop" does not resume it. Each job that can use the robot waits (`run_aborted`) until a person chooses "Continue" on that evaluation (`evaluation-job`, Problems).
+Live control says "An evaluation drives" and names a missing camera as "Waiting for camera <name>". "Open the run" under "Who drives" shows the run without stopping it. With `evaluationJob:cancel`, "Stop" or Esc aborts the run. "Release stop" does not resume it. Each job that can use the robot waits (`run_aborted`) until a person chooses "Continue" on that evaluation (`evaluation-job`, Problems).
 
 ### 8. Change the sources
 
