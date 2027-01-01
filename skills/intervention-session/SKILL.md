@@ -208,7 +208,9 @@ Why: you drive. I cannot send motion or see the video; I follow the session and 
 6. Somebody else should drive: "Controls", "Hand off control", "Offer control". You keep control until they accept.
 7. When you are finished: "Release" beside "Teleoperating" at the top, or "End session", which also ends the live
    view for everyone. The arm stops and you are asked "How did it go?": Success, Partial, Failed or Re-record.
-   That answer releases control; closing the question keeps it.
+   That answer releases control; closing the question keeps it. Once the session has ended or was cancelled, by whomever,
+   the app returns to the robot's page and says so, with "View session" to open its record and videos. A session that
+   failed stays on screen with the reason and "Try again".
 
 Limits for this session: keys, gamepad and on-screen controls capped at <speedCapPercent> % speed, control locks above <lockoutThresholdMs> ms round trip.
 Bring back: tell me when you ended it, or the exact message on screen if something blocks you.
