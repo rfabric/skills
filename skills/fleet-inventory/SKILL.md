@@ -88,7 +88,7 @@ Read every page before you conclude:
 
 Show the user one table: fleet, site, environment, robots in it, and the robots in no fleet. Propose changes from it; do not start creating.
 
-On the robot page, open Embodiment for devices or Capabilities for tasks and missions. Config holds "Placement and fleet" and "Settings".
+On the robot page, open Embodiment for devices or Capabilities for tasks and missions. The robot's Settings holds, under "Management", "Placement and fleet" and a second "Settings" with the values the robot uses.
 
 ### 2. Sites and fleets
 
